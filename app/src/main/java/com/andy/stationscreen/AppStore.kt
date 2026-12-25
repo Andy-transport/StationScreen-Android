@@ -75,6 +75,11 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
     )
     val slots = mutableStateMapOf<String, StationSlot>()
     var nowMs by mutableLongStateOf(System.currentTimeMillis())
+
+    /// 秒级 `nowMs` 的「分钟桶」（对齐到分钟边界）：分钟级派生（车次状态、大屏车次模型、日期）只订阅它，
+    /// 每分钟最多重组一次，不跟着每秒走时抖动。
+    var nowMinuteMs by mutableLongStateOf(System.currentTimeMillis().let { it - it % 60_000L })
+        private set
     var pagerAnchorMs by mutableLongStateOf(System.currentTimeMillis())
     var showPicker by mutableStateOf(false)
     var showSettings by mutableStateOf(false)
@@ -123,6 +128,8 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
     /// 每秒由界面时钟驱动：更新时间、触发 45 秒自动刷新 / 12 秒失败重试 / 20 秒翻页。
     fun tick(now: Long) {
         nowMs = now
+        val minute = now - now % 60_000L
+        if (minute != nowMinuteMs) nowMinuteMs = minute
         autoRefreshIfNeeded()
     }
 
@@ -252,7 +259,8 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         }
         if (infoHidePast) {
             val dateKey = payload.date
-            val current = nowMs
+            // 用分钟桶：筛选结果每分钟最多变一次，避免每秒重算整张列表。
+            val current = nowMinuteMs
             rows = rows.filter { train ->
                 val key = BoardRules.trainStatus(train, dateKey, current).key
                 key != "departed" && key != "arrived"

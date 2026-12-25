@@ -4,18 +4,14 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -66,8 +62,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -75,6 +73,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -93,6 +92,7 @@ import com.kyant.backdrop.highlight.Highlight
 import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.InnerShadow
 import com.kyant.backdrop.shadow.Shadow
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -161,41 +161,23 @@ fun StationScreenApp(store: AppStore) {
                     .then(if (sampleBackdrop) Modifier.layerBackdrop(backdrop) else Modifier)
                     .background(palette.background)
             ) {
-                // 01 车站信息 ↔ 02 车站大屏：交叉淡入淡出 + 与底栏指示器滑动方向一致的轻微水平位移 / 缩放。
+                // 01 车站信息 ↔ 02 车站大屏：轻量交叉淡入淡出 + 6% 水平位移（无缩放、无尺寸动画），
+                // 缩短到 180/130ms，切换瞬间响应、尽量少拖动整屏 backdrop 重录。
                 AnimatedContent(
                     targetState = store.mode,
                     modifier = Modifier.fillMaxSize(),
                     transitionSpec = {
                         val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                        val slideSpec = spring<IntOffset>(
-                            dampingRatio = 0.84f,
-                            stiffness = 380f,
-                            visibilityThreshold = IntOffset.VisibilityThreshold
-                        )
-                        val scaleSpec = spring<Float>(
-                            dampingRatio = 0.82f,
-                            stiffness = 360f,
-                            visibilityThreshold = 0.001f
-                        )
-                        val fadeSpec = tween<Float>(durationMillis = 260, easing = FastOutSlowInEasing)
-                        val exitFadeSpec = tween<Float>(durationMillis = 190, easing = FastOutSlowInEasing)
+                        val enterFade = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
+                        val exitFade = tween<Float>(durationMillis = 130, easing = FastOutSlowInEasing)
+                        val slideSpec = tween<IntOffset>(durationMillis = 190, easing = FastOutSlowInEasing)
                         (
-                            fadeIn(animationSpec = fadeSpec, initialAlpha = 0f) +
-                                slideInHorizontally(animationSpec = slideSpec) { fullWidth -> direction * (fullWidth / 9) } +
-                                scaleIn(
-                                    animationSpec = scaleSpec,
-                                    initialScale = 0.975f,
-                                    transformOrigin = TransformOrigin(0.5f, 0.35f)
-                                )
+                            fadeIn(animationSpec = enterFade, initialAlpha = 0.25f) +
+                                slideInHorizontally(animationSpec = slideSpec) { fullWidth -> direction * (fullWidth / 16) }
                             ) togetherWith (
-                            fadeOut(animationSpec = exitFadeSpec, targetAlpha = 0f) +
-                                slideOutHorizontally(animationSpec = slideSpec) { fullWidth -> -direction * (fullWidth / 11) } +
-                                scaleOut(
-                                    animationSpec = scaleSpec,
-                                    targetScale = 0.985f,
-                                    transformOrigin = TransformOrigin(0.5f, 0.35f)
-                                )
-                            ) using SizeTransform(clip = false)
+                            fadeOut(animationSpec = exitFade, targetAlpha = 0f) +
+                                slideOutHorizontally(animationSpec = slideSpec) { fullWidth -> -direction * (fullWidth / 24) }
+                            )
                     },
                     label = "tabContent"
                 ) { mode ->
@@ -264,11 +246,9 @@ fun AppTopBar(store: AppStore, modeOverride: AppStore.Mode? = null) {
                 BasicText(mode.subtitle, style = textStyle(p.textSecondary, 12))
             }
             Column(horizontalAlignment = Alignment.End) {
-                BasicText(BoardRules.bjLongDate(store.nowMs), style = textStyle(p.textSecondary, 11))
-                BasicText(
-                    BoardRules.bjClockText(store.nowMs),
-                    style = textStyle(p.gold, 22, FontWeight.SemiBold, mono = true)
-                )
+                // 时钟读数下沉到独立最小 Composable：每秒走时只重组这一行，不再带动整个顶栏/列表。
+                NowDateText(store, style = textStyle(p.textSecondary, 11))
+                NowClockText(store, style = textStyle(p.gold, 22, FontWeight.SemiBold, mono = true))
                 BasicText("北京时间 · 真实走时", style = textStyle(p.textMuted, 9))
             }
             GlassSurface(
@@ -330,14 +310,15 @@ fun StationSwitchBar(store: AppStore) {
 // MARK: - 底部悬浮液态玻璃导航栏
 
 /// 底部悬浮液态玻璃导航栏（全应用唯一采样内容层 backdrop 的容器）：
-/// - 选中指示器由独立的「液态玻璃胶囊」绘制，点击 tab 用低阻尼弹簧（dampingRatio 0.72 / stiffness 380）
-///   连续滑向目标，并带速度驱动的果冻拉伸（水平拉长、垂直压扁）；
-/// - 支持在底栏上水平拖动跟手移动指示器，松手按位置 + 速度投影吸附到最近 tab；
-/// - 按压 / 拖动 / 切换途中，底栏与指示器的折射（lens）、模糊、高光角度/透明度、缩放都随进度平滑插值。
+/// - 外层胶囊只做 **1 次** 轻量固定折射：vibrancy + blur(6dp) + lens(10dp, 14dp, 单次采样) + 高光 + 双层细描边；
+///   半径是固定常量，按压/拖动途中不改任何 RenderEffect 参数，避免逐帧重建模糊核 / AGSL shader；
+/// - 选中指示器是 **零采样** 轻玻璃高光胶囊（半透明暖金/白渐变 + 顶部高光细描边 + 轻投影），
+///   只走 graphicsLayer 的 translationX / scaleX / scaleY 硬件图层合成，120fps 滑动不产生任何采样开销；
+/// - 支持在底栏上水平拖动跟手移动指示器（直接 `snapTo`，无调度延迟），松手按位置 + 速度投影吸附到最近 tab，
+///   弹簧干脆利落（高刚度、较高阻尼、几乎不过冲）。
 ///
-/// ⚠️ 层级红线：底栏整体与指示器都位于内容层 `layerBackdrop` 记录层**之外**（兄弟节点）。
-/// 指示器虽然是底栏的子节点，但只采样「内容记录层」这同一个已录制完成的兄弟层；内容层子树内没有任何
-/// drawBackdrop，因此不会出现「记录层采样自身」的循环（该循环是 v1.0.0 冷启动 SIGSEGV 的根因）。
+/// ⚠️ 层级红线：底栏整体位于内容层 `layerBackdrop` 记录层**之外**（兄弟节点）；指示器已不再采样 backdrop。
+/// 内容层子树内没有任何 drawBackdrop，因此不会出现「记录层采样自身」的循环（该循环是 v1.0.0 冷启动 SIGSEGV 的根因）。
 @Composable
 fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
@@ -345,7 +326,7 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
     val modes = remember { listOf(AppStore.Mode.INFO, AppStore.Mode.BOARD) }
     val lastIndex = (modes.size - 1).toFloat()
 
-    // 指示器位置（tab 索引单位 0f..1f）与按压/拖拽强度（0f..1f）。
+    // 指示器位置（tab 索引单位 0f..1f）与按压强度（0f..1f）。
     val indicator = remember {
         Animatable(store.mode.ordinal.toFloat().coerceIn(0f, lastIndex))
     }
@@ -353,15 +334,15 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
     var isDragging by remember { mutableStateOf(false) }
     var dragVelocity by remember { mutableFloatStateOf(0f) }
 
+    // 干脆利落的跟手弹簧：高刚度 + 较高阻尼，几乎不过冲，松手立刻到位。
     val indicatorSpring = remember {
-        spring<Float>(dampingRatio = 0.72f, stiffness = 380f, visibilityThreshold = 0.001f)
+        spring<Float>(dampingRatio = 0.88f, stiffness = 620f, visibilityThreshold = 0.002f)
     }
     val pressSpring = remember {
-        spring<Float>(dampingRatio = 0.62f, stiffness = 520f, visibilityThreshold = 0.001f)
+        spring<Float>(dampingRatio = 0.70f, stiffness = 640f, visibilityThreshold = 0.001f)
     }
 
-    // 外部切换（点击 tab / 程序调用）：指示器用弹簧连续滑向目标 tab（连续值，不硬切）。
-    // 若松手时已经启动了带初速度的吸附动画（targetValue 已指向同一目标），就不再重复启动。
+    // 外部切换（点击 tab / 程序调用）：指示器连续滑向目标 tab。
     LaunchedEffect(store.mode) {
         val target = store.mode.ordinal.toFloat().coerceIn(0f, lastIndex)
         if (!isDragging && indicator.targetValue != target) {
@@ -378,21 +359,17 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
         val tabWidth = ((maxWidth - 8.dp) / 2).coerceAtLeast(1.dp)
         val tabWidthPx = with(density) { tabWidth.toPx() }.coerceAtLeast(1f)
 
-        // 高光角度随移动速度/方向偏转（绘制阶段读取，不触发重组）。
-        val highlightAngleOffset: () -> Float = {
-            val velocity = if (isDragging) dragVelocity else indicator.velocity
-            val normalized = if (velocity.isFinite()) (velocity / 10f).coerceIn(-1f, 1f) else 0f
-            18f * normalized
-        }
-
         LiquidGlassSurface(
             backdrop = backdrop,
             modifier = Modifier.fillMaxSize(),
             shape = RoundedCornerShape(50),
             tone = GlassTone.NEUTRAL,
             contentPadding = PaddingValues(4.dp),
+            pressScale = 1f,
             boost = { press.value },
-            highlightAngleOffset = highlightAngleOffset
+            lensHeight = 10.dp,
+            lensAmount = 14.dp,
+            blurRadius = 6.dp
         ) {
             Box(
                 modifier = Modifier
@@ -422,12 +399,14 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
                                     if (dragging) {
                                         change.consume()
                                         val next = (indicator.value + dx / tabWidthPx).coerceIn(0f, lastIndex)
-                                        scope.launch { indicator.snapTo(next) }
+                                        // 直接挂起 snapTo：不经 Coroutine 调度，跟手无额外一帧延迟。
+                                        scope.launch(start = CoroutineStart.UNDISPATCHED) { indicator.snapTo(next) }
                                         if (dt > 0L) {
                                             val rawVelocity = (dx / dt) * 1000f / tabWidthPx
                                             if (rawVelocity.isFinite()) {
-                                                // 简单指数平滑，避免单帧抖动导致果冻形变抖动。
-                                                dragVelocity += (rawVelocity - dragVelocity) * 0.35f
+                                                dragVelocity += (rawVelocity - dragVelocity) * 0.45f
+                                            } else {
+                                                dragVelocity = 0f
                                             }
                                         }
                                     }
@@ -437,9 +416,9 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
                                 dragVelocity = 0f
                                 scope.launch { press.animateTo(0f, pressSpring) }
                                 if (dragging) {
-                                    // 位置 + 速度投影后取最近 tab，松手吸附切换；把手势末速度交给弹簧以延续果冻形变。
+                                    // 位置 + 速度投影后取最近 tab，松手吸附切换。
                                     val projected = indicator.value +
-                                        (releaseVelocity * 0.05f).coerceIn(-0.35f, 0.35f)
+                                        (releaseVelocity * 0.04f).coerceIn(-0.30f, 0.30f)
                                     val target = projected.roundToInt().coerceIn(0, modes.size - 1)
                                     val targetMode = modes[target]
                                     isDragging = false
@@ -447,7 +426,7 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
                                         indicator.animateTo(
                                             targetValue = target.toFloat(),
                                             animationSpec = indicatorSpring,
-                                            initialVelocity = (releaseVelocity * 0.5f).coerceIn(-12f, 12f)
+                                            initialVelocity = (releaseVelocity * 0.45f).coerceIn(-10f, 10f)
                                         )
                                     }
                                     if (targetMode != store.mode) {
@@ -459,13 +438,11 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
                     }
             ) {
                 NavIndicator(
-                    backdrop = backdrop,
                     width = tabWidth,
                     indicator = indicator,
                     press = press,
                     isDragging = { isDragging },
                     dragVelocity = { dragVelocity },
-                    highlightAngleOffset = highlightAngleOffset,
                     modifier = Modifier.fillMaxHeight()
                 )
                 Row(
@@ -480,17 +457,15 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
     }
 }
 
-/// 悬浮液态玻璃指示器：连续位移 + 果冻拉伸形变 + 动态折射/高光/阴影/色散。
-/// 仅在内容层 `layerBackdrop` 记录层之外绘制（它是底部导航栏的子节点，但不在记录层子树里）。
+/// 零采样滑动指示器：纯半透明暖金 / 白渐变胶囊 + 顶部高光细描边 + 轻投影。
+/// 只用 graphicsLayer 的 translationX / scaleX / scaleY 做硬件合成动画，不对 backdrop 做任何 blur / lens 采样。
 @Composable
 private fun NavIndicator(
-    backdrop: Backdrop?,
-    width: androidx.compose.ui.unit.Dp,
+    width: Dp,
     indicator: Animatable<Float, AnimationVector1D>,
     press: Animatable<Float, AnimationVector1D>,
     isDragging: () -> Boolean,
     dragVelocity: () -> Float,
-    highlightAngleOffset: () -> Float,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -498,109 +473,74 @@ private fun NavIndicator(
     val widthPx = with(density) { width.toPx() }.coerceAtLeast(1f)
     val shape = RoundedCornerShape(50)
     val dark = p.isDark
-    val sample = backdrop != null && canSampleBackdrop()
 
-    // 位移放在外层 graphicsLayer（Backdrop 用节点坐标对齐采样内容），缩放/果冻放在 drawBackdrop 的 layerBlock 中，
-    // 与官方 LiquidBottomTabs 指示器的做法一致，保证折射内容在移动/形变时仍正确对齐屏幕坐标。
-    val translationBlock: GraphicsLayerScope.() -> Unit = {
+    val fillBrush = remember(dark, p.gold) {
+        if (dark) {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.14f),
+                    p.gold.copy(alpha = 0.26f)
+                )
+            )
+        } else {
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.86f),
+                    p.gold.copy(alpha = 0.30f)
+                )
+            )
+        }
+    }
+    val rimBrush = remember(dark, p.gold) {
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (dark) 0.46f else 0.95f),
+                p.gold.copy(alpha = if (dark) 0.42f else 0.60f)
+            )
+        )
+    }
+
+    // 位移 + 速度果冻拉伸全部写在图层块里（只读状态，不触发重组）。
+    val layerBlock: GraphicsLayerScope.() -> Unit = {
         val value = indicator.value
         translationX = (if (value.isFinite()) value.coerceIn(0f, 1f) else 0f) * widthPx
-    }
-    val deformBlock: GraphicsLayerScope.() -> Unit = {
         val progress = sanitizeProgress(press.value)
-        val velocity = if (isDragging()) dragVelocity() else indicator.velocity
-        val v = if (velocity.isFinite()) (velocity / 10f).coerceIn(-1f, 1f) else 0f
-        val stretch = (v * 0.60f).coerceIn(-0.14f, 0.14f)
-        val squash = (v * 0.22f).coerceIn(-0.06f, 0.06f)
-        val baseScale = 1f + 0.05f * progress
+        val rawVelocity = if (isDragging()) dragVelocity() else indicator.velocity
+        val v = if (rawVelocity.isFinite()) (rawVelocity / 14f).coerceIn(-1f, 1f) else 0f
+        val stretch = (v * 0.12f).coerceIn(-0.05f, 0.05f)
+        val squash = (v * 0.18f).coerceIn(-0.04f, 0.04f)
+        val base = 1f + 0.03f * progress
         transformOrigin = TransformOrigin(0.5f, 0.5f)
-        scaleX = if (stretch.isFinite()) baseScale / (1f - stretch) else baseScale
-        scaleY = if (squash.isFinite()) baseScale * (1f - squash) else baseScale
-    }
-
-    val samplingBackdrop = if (sample) backdrop else null
-    val indicatorModifier = if (samplingBackdrop != null) {
-        Modifier
-            .graphicsLayer(translationBlock)
-            .drawBackdrop(
-                backdrop = samplingBackdrop,
-                shape = { shape },
-                effects = {
-                    val progress = sanitizeProgress(press.value)
-                    val heightPx = safeDpPx(10f + 6f * progress, this, fallbackDp = 10f, maxDp = 32f)
-                    val amountPx = safeDpPx(14f + 10f * progress, this, fallbackDp = 14f, maxDp = 40f)
-                    val blurPx = safeDpPx(4f + 4f * progress, this, fallbackDp = 4f, maxDp = 24f)
-                    vibrancy()
-                    blur(blurPx)
-                    lens(heightPx, amountPx, chromaticAberration = true)
-                },
-                highlight = {
-                    val progress = sanitizeProgress(press.value)
-                    val angle = (45f + highlightAngleOffset()).let { if (it.isFinite()) it.coerceIn(0f, 360f) else 45f }
-                    Highlight(
-                        width = 0.9.dp,
-                        blurRadius = 0.45.dp,
-                        alpha = (0.58f + 0.38f * progress).coerceIn(0f, 1f),
-                        style = HighlightStyle.Default(angle = angle, falloff = 1f)
-                    )
-                },
-                shadow = {
-                    val progress = sanitizeProgress(press.value)
-                    Shadow(
-                        radius = (6f + 6f * progress).dp,
-                        alpha = ((if (dark) 0.34f else 0.12f) + (if (dark) 0.24f else 0.10f) * progress)
-                            .coerceIn(0f, 1f)
-                    )
-                },
-                innerShadow = {
-                    val progress = sanitizeProgress(press.value)
-                    InnerShadow(radius = 8.dp * progress, alpha = 0.30f * progress)
-                },
-                layerBlock = deformBlock,
-                onDrawSurface = {
-                    val progress = sanitizeProgress(press.value)
-                    drawRect(if (dark) p.glassSurface.copy(alpha = 0.30f) else Color.White.copy(alpha = 0.36f))
-                    drawRect(
-                        p.gold.copy(
-                            alpha = if (dark) 0.22f + 0.12f * progress else 0.15f + 0.09f * progress
-                        )
-                    )
-                    drawRect(Color.White.copy(alpha = (if (dark) 0.05f else 0.18f) * (0.25f + 0.75f * progress)))
-                }
-            )
-    } else {
-        // API 26–32 / 安全模式：磨砂指示器，保留位移、果冻形变与按压高光。
-        Modifier
-            .graphicsLayer {
-                translationBlock()
-                deformBlock()
-            }
-            .clip(shape)
-            .background(
-                if (dark) p.gold.copy(alpha = 0.20f) else p.gold.copy(alpha = 0.14f),
-                shape
-            )
-            .drawBehind {
-                val progress = sanitizeProgress(press.value)
-                val overlay = (if (dark) 0.06f else 0.20f) * progress
-                if (overlay > 0.001f) drawRect(Color.White.copy(alpha = overlay))
-            }
-            .border(
-                1.2.dp,
-                Brush.linearGradient(
-                    listOf(
-                        Color.White.copy(alpha = if (dark) 0.32f else 0.85f),
-                        p.gold.copy(alpha = 0.72f)
-                    )
-                ),
-                shape
-            )
+        scaleX = base * (1f + stretch)
+        scaleY = base * (1f - squash)
     }
 
     Box(
         modifier = modifier
             .width(width)
-            .then(indicatorModifier)
+            .graphicsLayer(layerBlock)
+            .shadow(
+                elevation = 5.dp,
+                shape = shape,
+                clip = false,
+                ambientColor = if (dark) Color.Black else p.shadow,
+                spotColor = if (dark) Color.Black else p.shadow
+            )
+            .clip(shape)
+            .drawBehind {
+                drawRect(fillBrush)
+                val progress = sanitizeProgress(press.value)
+                val overlay = (if (dark) 0.07f else 0.18f) * progress
+                if (overlay > 0.001f) drawRect(Color.White.copy(alpha = overlay))
+                // 顶部高光细描边 + 内圈柔光：轻玻璃质感，无需采样。
+                strokeGlassShape(shape = shape, brush = rimBrush, width = 1.1.dp.toPx())
+                strokeGlassShape(
+                    shape = shape,
+                    brush = SolidColor(Color.White.copy(alpha = if (dark) 0.10f else 0.55f)),
+                    width = 0.6.dp.toPx(),
+                    inset = 1.6.dp.toPx()
+                )
+            }
     )
 }
 
@@ -610,24 +550,28 @@ private fun RowScope.NavTab(store: AppStore, mode: AppStore.Mode, modifier: Modi
     val selected = store.mode == mode
     val interaction = remember { MutableInteractionSource() }
     val tabPressScale = rememberPressScale(interaction, pressedScale = 0.92f)
-    val active by androidx.compose.animation.core.animateFloatAsState(
+    val active = androidx.compose.animation.core.animateFloatAsState(
         targetValue = if (selected) 1f else 0f,
-        animationSpec = spring(dampingRatio = 0.72f, stiffness = 380f),
+        animationSpec = spring(dampingRatio = 0.80f, stiffness = 480f),
         label = "navTabActive"
     )
     val tint by animateColorAsState(
         targetValue = if (selected) p.goldSoft else p.textSecondary,
-        animationSpec = spring(dampingRatio = 0.80f, stiffness = 320f),
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 420f),
         label = "navTabTint"
     )
     val shape = RoundedCornerShape(50)
-    val tabScale = tabPressScale * (0.96f + 0.04f * active)
     Column(
         modifier = modifier
             .fillMaxHeight()
             .graphicsLayer {
-                scaleX = tabScale
-                scaleY = tabScale
+                // 只在图层里读弹簧状态：按压缩放 / 选中微放大逐帧变化不触发重组。
+                val press = tabPressScale.value
+                val a = active.value
+                val s = press * (0.97f + 0.03f * a)
+                val safe = if (s.isFinite()) s else 1f
+                scaleX = safe
+                scaleY = safe
             }
             .clip(shape)
             .clickable(

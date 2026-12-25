@@ -18,6 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -27,6 +30,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.Locale
+import kotlin.math.floor
 import kotlin.math.max
 
 /// 02 车站大屏：上行 / 下行 分列（平板 / 横屏并排，手机竖屏分段切换），
@@ -80,7 +84,9 @@ fun ShowBoardScreen(store: AppStore) {
 
 @Composable
 private fun BoardBody(store: AppStore, payload: TrainsResponse) {
-    val today = BoardRules.bjDateKey(store.nowMs)
+    // 分钟桶只在跨分钟时变化：日期每天、大屏车次模型每分钟才重算 + 重组一次，不跟每秒走时抖动。
+    val minuteBucket by remember { derivedStateOf { floor(BoardRules.bjMinuteOfDay(store.nowMinuteMs)) } }
+    val today by remember { derivedStateOf { BoardRules.bjDateKey(store.nowMinuteMs) } }
     if (payload.date.isNotEmpty() && payload.date != today) {
         InfoMessageCard(
             title = "接口返回的不是北京时间当天车次",
@@ -88,9 +94,9 @@ private fun BoardBody(store: AppStore, payload: TrainsResponse) {
         )
         return
     }
-    val nowMinute = BoardRules.bjMinuteOfDay(store.nowMs)
-    val model = BoardRules.filledModel(payload, nowMinute, payload.date)
-    val elapsedMs = max(0.0, (store.nowMs - store.pagerAnchorMs).toDouble())
+    val model by remember(payload, minuteBucket) {
+        derivedStateOf { BoardRules.filledModel(payload, minuteBucket, payload.date) }
+    }
 
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         if (maxWidth >= 640.dp) {
@@ -98,16 +104,16 @@ private fun BoardBody(store: AppStore, payload: TrainsResponse) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Box(Modifier.weight(1f)) { DirectionPanel(BoardRules.Direction.UP, model.up, elapsedMs) }
-                Box(Modifier.weight(1f)) { DirectionPanel(BoardRules.Direction.DOWN, model.down, elapsedMs) }
+                Box(Modifier.weight(1f)) { DirectionPanel(BoardRules.Direction.UP, model.up, store) }
+                Box(Modifier.weight(1f)) { DirectionPanel(BoardRules.Direction.DOWN, model.down, store) }
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 DirectionSwitch(store)
                 if (store.boardSide == BoardRules.Direction.UP) {
-                    DirectionPanel(BoardRules.Direction.UP, model.up, elapsedMs)
+                    DirectionPanel(BoardRules.Direction.UP, model.up, store)
                 } else {
-                    DirectionPanel(BoardRules.Direction.DOWN, model.down, elapsedMs)
+                    DirectionPanel(BoardRules.Direction.DOWN, model.down, store)
                 }
             }
         }
@@ -147,11 +153,8 @@ private fun BoardHeadCard(store: AppStore) {
                     )
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    BasicText(BoardRules.bjLongDate(store.nowMs), style = textStyle(p.textSecondary, 11))
-                    BasicText(
-                        BoardRules.bjClockText(store.nowMs),
-                        style = textStyle(p.gold, 22, FontWeight.SemiBold, mono = true)
-                    )
+                    NowDateText(store, style = textStyle(p.textSecondary, 11))
+                    NowClockText(store, style = textStyle(p.gold, 22, FontWeight.SemiBold, mono = true))
                     BasicText(
                         "北京时间 · 真实走时 · 车次约 45 秒自动刷新",
                         style = textStyle(p.textMuted, 9)
@@ -200,11 +203,17 @@ private fun DirectionButton(
 }
 
 @Composable
-private fun DirectionPanel(side: BoardRules.Direction, rows: List<BoardRules.BoardRow>, elapsedMs: Double) {
+private fun DirectionPanel(side: BoardRules.Direction, rows: List<BoardRules.BoardRow>, store: AppStore) {
     val p = LocalPalette.current
-    val paging = BoardRules.pageState(rows.size, elapsedMs)
-    val start = paging.start.coerceAtMost(rows.size)
-    val end = paging.end.coerceAtMost(rows.size)
+    // 只派生页码（20 秒才变化一次）：不在每秒走时时重组整张表。
+    val page by remember(rows) {
+        derivedStateOf {
+            val elapsed = max(0.0, (store.nowMs - store.pagerAnchorMs).toDouble())
+            BoardRules.pageState(rows.size, elapsed).page
+        }
+    }
+    val start = (page * BoardRules.PAGE_SIZE).coerceAtMost(rows.size)
+    val end = (start + BoardRules.PAGE_SIZE).coerceAtMost(rows.size)
     val slice = rows.subList(start, end)
 
     Panel(padding = 12.dp) {
@@ -274,10 +283,10 @@ private fun DirectionPanel(side: BoardRules.Direction, rows: List<BoardRules.Boa
 
             Divider()
 
-            BasicText(
-                BoardRules.pagerText(rows.size, elapsedMs),
-                style = textStyle(if (rows.size > BoardRules.PAGE_SIZE) p.gold else p.textMuted, 11, mono = true, textAlign = TextAlign.End),
-                modifier = Modifier.fillMaxWidth()
+            BoardPagerText(
+                store = store,
+                totalRows = rows.size,
+                color = if (rows.size > BoardRules.PAGE_SIZE) p.gold else p.textMuted
             )
         }
     }
@@ -338,4 +347,15 @@ private fun BoardRowView(row: BoardRules.BoardRow) {
             BoardStatusPill(row.boardStatus)
         }
     }
+}
+
+/// 翻页倒计时文字：独立最小 Composable，每秒只重组这一行。
+@Composable
+private fun BoardPagerText(store: AppStore, totalRows: Int, color: Color) {
+    val elapsed = max(0.0, (store.nowMs - store.pagerAnchorMs).toDouble())
+    BasicText(
+        BoardRules.pagerText(totalRows, elapsed),
+        style = textStyle(color, 11, mono = true, textAlign = TextAlign.End),
+        modifier = Modifier.fillMaxWidth()
+    )
 }

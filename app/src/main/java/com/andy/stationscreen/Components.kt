@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -50,6 +51,18 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
+
+/// 只订阅 `store.nowMs` 的最小日期文字：每秒走时只重组这一行，不再带动整个顶栏 / 列表 / 卡片。
+@Composable
+fun NowDateText(store: AppStore, style: TextStyle, modifier: Modifier = Modifier) {
+    BasicText(text = BoardRules.bjLongDate(store.nowMs), style = style, modifier = modifier)
+}
+
+/// 只订阅 `store.nowMs` 的最小走时文字（HH:mm:ss）。
+@Composable
+fun NowClockText(store: AppStore, style: TextStyle, modifier: Modifier = Modifier) {
+    BasicText(text = BoardRules.bjClockText(store.nowMs), style = style, modifier = modifier)
+}
 
 // MARK: - 通用面板
 
@@ -433,11 +446,7 @@ fun SourceCard(store: AppStore, slot: AppStore.StationSlot) {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             MetaItem("车次日期", payload.date.ifEmpty { "—" }, Modifier.weight(1f))
-                            MetaItem(
-                                "抓取于",
-                                "${store.fetchedClockText(payload)}（${store.ageText(payload)}）",
-                                Modifier.weight(1f)
-                            )
+                            FetchedAgeItem(store, payload, Modifier.weight(1f))
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                             MetaItem("接口数据时间", payload.upstreamBaseDatetime ?: "—", Modifier.weight(1f))
@@ -524,6 +533,27 @@ private fun MetaItem(title: String, value: String, modifier: Modifier = Modifier
     }
 }
 
+/// 「抓取于」一项：读取 nowMs 计算“xx 秒前”，把每秒重组限制在这张卡片内的一小块。
+@Composable
+private fun FetchedAgeItem(store: AppStore, payload: TrainsResponse, modifier: Modifier = Modifier) {
+    MetaItem(
+        "抓取于",
+        "${store.fetchedClockText(payload)}（${store.ageText(payload)}）",
+        modifier
+    )
+}
+
+/// 「下次刷新 xx 秒」倒计时：独立最小 Composable，避免 SourceCard 整体每秒重组。
+@Composable
+private fun NextRefreshText(store: AppStore, slot: AppStore.StationSlot, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    BasicText(
+        "下次刷新 ${store.nextRefreshText(slot)} · 约 45 秒自动刷新",
+        style = textStyle(p.textSecondary, 11, mono = true),
+        modifier = modifier
+    )
+}
+
 @Composable
 private fun RefreshRow(
     store: AppStore,
@@ -535,11 +565,7 @@ private fun RefreshRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        BasicText(
-            "下次刷新 ${store.nextRefreshText(slot)} · 约 45 秒自动刷新",
-            style = textStyle(p.textSecondary, 11, mono = true),
-            modifier = Modifier.weight(1f)
-        )
+        NextRefreshText(store, slot, Modifier.weight(1f))
         GlassButton(
             onClick = { scope.launch { store.refreshTrains(force = true) } },
             tone = GlassTone.PRIMARY,

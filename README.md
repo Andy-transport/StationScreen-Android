@@ -32,6 +32,17 @@
 - **磨砂按钮 / 筛选胶囊（`GlassSurface` / `GlassButton`）**：弹性按压缩放（`spring(dampingRatio = 0.55, stiffness = 520)`）、按压高光进度、底色 / 金色染色 / 渐变描边用 `animateColorAsState` + 弹簧平滑过渡，切换选中态不再生硬跳变。
 - **层叠红线不变**：`drawBackdrop` 仍只出现在底部悬浮导航栏及其指示器（记录层之外的兄弟节点），`CrashGuard` 安全模式、API 26–32 磨砂降级、深浅主题、`network_security_config` 与零 WebView 约束全部保留。
 
+## 帧率与丝滑度优化（v1.0.3）
+
+v1.0.2 真机实测「过渡动画生硬、卡」，v1.0.3 针对 GPU 渲染与 Compose 重组两大卡顿源做了彻底整治：
+
+- **全屏只保留 1 次轻量折射**：`NavIndicator` 改为 **零采样** 轻玻璃高光胶囊（半透明暖金/白渐变 + 顶部高光细描边 + 内圈柔光 + 轻投影），不再对 `backdrop` 做第二遍 `vibrancy + blur + lens`；底栏容器 `LiquidGlassSurface` 单层固定 `vibrancy() + blur(6dp) + lens(10dp, 14dp, chromaticAberration = false)` + 高光 + 双层细描边（外圈渐变 + 内圈柔光）。去掉 `chromaticAberration = true` 的多通道色散采样。
+- **RenderEffect 不再逐帧重建**：`blur` / `lens` 半径改为 `remember` 的固定常量，`effects` lambda 不读取任何动画状态；表面填充 / 描边颜色与按压进度只在绘制阶段读取，`GlassSurfaceImpl` 的 `drawBackdrop` 修饰符在动画期间保持相等、不触发 `invalidateDrawCache() → updateEffects()`。按压缩放改在 `graphicsLayer` 图层块中读取弹簧状态，弹簧动画全程零重组。
+- **底栏滑动手感**：指示器只走 `graphicsLayer` 的 `translationX + scaleX/scaleY`（速度驱动果冻拉伸）硬件合成；拖动时在指针手势里直接 `snapTo`（无协程调度延迟，跟手），松手按位置 + 速度投影吸附到最近 tab，弹簧改为高刚度高阻尼（`dampingRatio = 0.88, stiffness = 620`），干脆利落不过冲。
+- **Tab 切换过渡精简**：`AnimatedContent` 去掉 `scaleIn/scaleOut` 与弹簧滑移，改为 `fadeIn(180ms, 0.25→1) + 6% 位移 (190ms tween)` / `fadeOut(130ms)`，切换瞬间响应、少整屏重录 `layerBackdrop`。
+- **消灭「每秒全页重组」**：`AppStore.nowMs` 每秒更新曾被顶栏、时钟、每张车次卡片、数据来源卡片、大屏整张表直接读取。v1.0.3 把时钟读数下沉到 `NowDateText` / `NowClockText` / `FetchedAgeItem` / `NextRefreshText` / `BoardPagerText` 等最小 Composable；新增 `AppStore.nowMinuteMs` 分钟桶，车次状态（`TrainStatusPill`）、筛选结果（`StationInfoScreen`）、大屏车次模型（`BoardBody`，`filledModel` 过滤 + 排序每分钟才重算一次）全部用 `derivedStateOf` 按分钟派生，翻页页码按 20 秒节拍派生。
+- **红线与功能全部保留**：`layerBackdrop` 兄弟层红线（记录层内无任何 `drawBackdrop`）、`CrashGuard` 安全模式、API 26–32 磨砂降级、深浅模式、550W 片头与开关、零 WebView、`network_security_config`（仅 `39.106.52.177` 放行 HTTP）。
+
 ## 崩溃安全网（v1.0.1 新增）
 
 - `StationScreenApplication` 安装 `Thread.setDefaultUncaughtExceptionHandler`，把未捕获异常完整堆栈（时间、线程、机型 / Android 版本、堆栈）同步写入 `SharedPreferences`。

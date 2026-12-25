@@ -25,6 +25,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,6 +47,13 @@ fun StationInfoScreen(store: AppStore) {
     val slot = store.currentSlot
     val payload = slot.payload
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // 筛选结果放进 derivedStateOf：按分钟变化的“隐藏已发/已到”状态或筛选结果未变时，
+    // 每秒走时不会重组整个列表；只有结果列表真的变了才刷新。
+    val rows by remember(payload) {
+        derivedStateOf {
+            if (payload == null) emptyList() else store.filteredTrains(payload)
+        }
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -62,7 +72,6 @@ fun StationInfoScreen(store: AppStore) {
         item(key = "identity") { StationIdentityCard(store) }
 
         if (payload != null) {
-            val rows = store.filteredTrains(payload)
             item(key = "stats") { StatsStrip(store, payload, rows.size) }
             item(key = "filters") { InfoFilterBar(store) }
             if (rows.isEmpty()) {
@@ -124,7 +133,7 @@ fun StationIdentityCard(store: AppStore) {
                 )
             }
             Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                BasicText(BoardRules.bjLongDate(store.nowMs), style = textStyle(p.textSecondary, 11))
+                NowDateText(store, style = textStyle(p.textSecondary, 11))
                 BasicText(station.id, style = textStyle(p.textMuted, 10, mono = true))
             }
         }
@@ -275,7 +284,6 @@ private fun String.ifEmptyOrDash(): String = if (isEmpty()) "—" else this
 @Composable
 fun TrainRowView(train: Train, boardDate: String, store: AppStore) {
     val p = LocalPalette.current
-    val status = BoardRules.trainStatus(train, boardDate, store.nowMs)
     val originText = (train.origin ?: "").ifEmptyOrDash()
     val destinationText = (train.destination ?: "").ifEmptyOrDash()
     val platformText = (train.platform ?: "").ifEmptyOrDash()
@@ -292,7 +300,7 @@ fun TrainRowView(train: Train, boardDate: String, store: AppStore) {
                 TypeBadge(train.type)
                 ScopeTag(train)
                 Spacer(Modifier.weight(1f))
-                StatusPill(status)
+                TrainStatusPill(train, boardDate, store)
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -346,4 +354,14 @@ fun TrainRowView(train: Train, boardDate: String, store: AppStore) {
             }
         }
     }
+}
+
+/// 单条车次状态：derivedStateOf 只在状态真的变化时（通常每分钟一次）才重组状态胶囊，
+/// 行内其他内容完全不订阅每秒的 nowMs。
+@Composable
+private fun TrainStatusPill(train: Train, boardDate: String, store: AppStore) {
+    val status by remember(train, boardDate) {
+        derivedStateOf { BoardRules.trainStatus(train, boardDate, store.nowMinuteMs) }
+    }
+    StatusPill(status)
 }
