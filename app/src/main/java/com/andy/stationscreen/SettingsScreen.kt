@@ -1,6 +1,8 @@
 package com.andy.stationscreen
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,17 +16,21 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -92,6 +98,32 @@ fun SettingsScreen(store: AppStore) {
 
                 Panel {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionTitle("启动动画")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                BasicText(
+                                    "启动动画（550W 片头）",
+                                    style = textStyle(p.textPrimary, 13, FontWeight.Medium)
+                                )
+                                BasicText(
+                                    "冷启动时播放一次「550W 站务推演」片头（约 3.6 秒）；播放期间后台同步加载车站与车次。关闭后直接进入主界面。",
+                                    style = textStyle(p.textSecondary, 11)
+                                )
+                            }
+                            ToggleSwitch(
+                                checked = store.introEnabled,
+                                onCheckedChange = { store.updateIntroEnabled(it) }
+                            )
+                        }
+                    }
+                }
+
+                Panel {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle("关于本应用")
                         InfoRow("名称", "车站信息屏")
                         InfoRow("版本", "1.0.0 (1)")
@@ -135,6 +167,41 @@ fun SettingsScreen(store: AppStore) {
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun ToggleSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(50)
+    val thumbOffset by animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 520f),
+        label = "introToggle"
+    )
+    Box(
+        modifier = Modifier
+            .width(46.dp)
+            .height(26.dp)
+            .clip(shape)
+            .background(if (checked) p.gold.copy(alpha = 0.55f) else p.border)
+            .border(1.dp, if (checked) p.goldSoft.copy(alpha = 0.80f) else p.borderStrong, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Switch,
+                onClick = { onCheckedChange(!checked) }
+            )
+            .padding(2.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .graphicsLayer { translationX = thumbOffset * 20.dp.toPx() }
+                .size(22.dp)
+                .clip(shape)
+                .background(if (checked) p.goldSoft else p.textMuted)
+        )
     }
 }
 

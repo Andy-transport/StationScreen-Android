@@ -80,7 +80,7 @@ fun Panel(
 
 // MARK: - 图标（Canvas 手绘，无第三方图标库）
 
-enum class Glyph { SEARCH, GEAR, REFRESH, CLOSE, CHECK, LIST, SPLIT, ARROW_RIGHT, WARNING, HOURGLASS, CIRCLE }
+enum class Glyph { SEARCH, GEAR, REFRESH, CLOSE, CHECK, LIST, SPLIT, ARROW_RIGHT, ARROW_UP_RIGHT, WARNING, HOURGLASS, CIRCLE }
 
 @Composable
 fun GlyphIcon(
@@ -156,6 +156,11 @@ fun GlyphIcon(
                 drawLine(tint, p(0.14f, 0.5f), p(0.84f, 0.5f), sw, StrokeCap.Round)
                 drawLine(tint, p(0.84f, 0.5f), p(0.62f, 0.3f), sw, StrokeCap.Round)
                 drawLine(tint, p(0.84f, 0.5f), p(0.62f, 0.7f), sw, StrokeCap.Round)
+            }
+            Glyph.ARROW_UP_RIGHT -> {
+                drawLine(tint, p(0.24f, 0.76f), p(0.76f, 0.24f), sw, StrokeCap.Round)
+                drawLine(tint, p(0.34f, 0.24f), p(0.76f, 0.24f), sw, StrokeCap.Round)
+                drawLine(tint, p(0.76f, 0.24f), p(0.76f, 0.66f), sw, StrokeCap.Round)
             }
             Glyph.WARNING -> {
                 val path = Path().apply {

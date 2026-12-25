@@ -38,7 +38,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -76,12 +78,15 @@ fun StationScreenApp(store: AppStore) {
     }
     val palette = if (isDark) DarkPalette else LightPalette
 
+    // 仅冷启动时播放一次 550W 片头；播放期间主界面已在后台加载数据。
+    var showIntro by remember { mutableStateOf(store.introEnabled) }
+
     val view = LocalView.current
     SideEffect {
         val window = view.context.findActivity()?.window ?: return@SideEffect
         val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightStatusBars = !isDark
-        controller.isAppearanceLightNavigationBars = !isDark
+        controller.isAppearanceLightStatusBars = !isDark && !showIntro
+        controller.isAppearanceLightNavigationBars = !isDark && !showIntro
     }
 
     // 每秒驱动界面时钟：更新时间、45 秒自动刷新 / 12 秒失败重试 / 20 秒翻页。
@@ -135,6 +140,14 @@ fun StationScreenApp(store: AppStore) {
             }
             if (store.showSettings) {
                 SettingsScreen(store)
+            }
+
+            // 片头永远在最上层，淡出后露出已在后台加载好的主界面。
+            if (showIntro) {
+                IntroScreen(
+                    onFinished = { showIntro = false },
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }

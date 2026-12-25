@@ -60,6 +60,7 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         const val STATION_SEARCH_LIMIT = 60
         private const val KEY_STATION = "stationscreen.station"
         private const val KEY_APPEARANCE = "stationscreen.appearance"
+        private const val KEY_INTRO = "stationscreen.intro"
         private const val PREFS = "stationscreen"
     }
 
@@ -82,6 +83,8 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
     var infoHidePast by mutableStateOf(false)
     var boardSide by mutableStateOf(BoardRules.Direction.UP)
     var appearance by mutableStateOf(AppearanceMode.from(prefs.getString(KEY_APPEARANCE, null)))
+        private set
+    var introEnabled by mutableStateOf(prefs.getBoolean(KEY_INTRO, true))
         private set
 
     private var didStart = false
@@ -144,6 +147,12 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
     fun updateAppearance(value: AppearanceMode) {
         appearance = value
         prefs.edit().putString(KEY_APPEARANCE, value.raw).apply()
+    }
+
+    /// 启动动画（550W 片头）开关，默认开启；仅冷启动时生效。
+    fun updateIntroEnabled(value: Boolean) {
+        introEnabled = value
+        prefs.edit().putBoolean(KEY_INTRO, value).apply()
     }
 
     // MARK: - 全国车站目录
