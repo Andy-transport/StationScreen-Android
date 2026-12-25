@@ -1,0 +1,78 @@
+# StationScreen-Android（车站信息屏 · Android 原生版）
+
+把「车站信息屏」（`http://39.106.52.177:4310/`）做成 **纯原生 Android App**：Kotlin + Jetpack Compose，零 WebView；液态玻璃效果由 [`io.github.kyant0:backdrop:2.0.2`](https://github.com/Kyant0/AndroidLiquidGlass) 提供。是 iOS 版 [`Andy-transport/StationScreen-App`](https://github.com/Andy-transport/StationScreen-App) 的 Android 对应版本。
+
+## 功能
+
+- **01 车站信息**：当天全部车次列表、搜索（车次 / 始发 / 终到 / 类型 / 站台）、筛选（全部 / 始发 / 终到 / 经停 / 隐藏已发已到）、统计条、数据来源卡片；状态按计划时刻与北京时间本地推断（已发车 / 即将发车 / 候车 / 即将到达 / 停站中 / 已到达）。
+- **02 车站大屏**：上行 / 下行分列（宽屏并排、手机竖屏分段切换）；未来 1 小时内「检票 / 候车」优先，余位用当天「后续」车次补足；每侧最多 40 条、每页 14 条、**20 秒自动翻页**。
+- **全国车站**：从 `/api/stations` 读取全国 3,423 站，可按站名、拼音、缩写、电报码、车站 id 搜索；默认车站 `fengtai`（北京丰台），记住上次选择。
+- **外观**：默认跟随系统，自动切换深色（黑曜石 `#0B0D10` + 暖金 `#D8B36A`）/ 浅色（暖象牙白 `#F5F3EE` + 铜金 `#9A7228`）；「设置」中可切换 `跟随系统 / 深色 / 浅色` 并持久化。
+- **自动刷新**：45 秒（与服务端缓存 TTL 一致），失败 12 秒重试，可手动「立即刷新」。
+
+## 液态玻璃（Backdrop 2.0.2）
+
+- 页面滚动内容通过 `rememberLayerBackdrop()` / `Modifier.layerBackdrop(backdrop)` 捕获为背景层。
+- 底部悬浮导航栏、车站切换 / 筛选胶囊、设置 / 刷新 / 关闭等按钮通过 `Modifier.drawBackdrop` 绘制：`vibrancy()` + `blur()` + `lens()`（AGSL 折射）+ `Highlight` 高光 + `Shadow` 投影，并按压缩放（弹性按压）。
+- **Android 13+（API 33）**：真实 AGSL 折射、高光、轻度模糊与按压缩放。
+- **Android 8–12（API 26–32）**：自动降级为半透明磨砂底 + 白→暖金渐变描边，不崩溃。
+- 适配 edge-to-edge 状态栏 / 导航栏安全区；页面底部留出 `112dp + 导航栏高度`，末行车次不会被悬浮栏挡住。
+
+## 数据与权限
+
+- `GET http://39.106.52.177:4310/api/stations`
+- `GET http://39.106.52.177:4310/api/screen/trains?station=<id>`
+- `app/src/main/res/xml/network_security_config.xml`：默认禁止明文 HTTP，**仅对 `39.106.52.177` 放行**；仅声明 `INTERNET` 权限。
+- 所有 JSON 字段宽松解析（缺失 / null / 类型漂移都不会崩溃），无演示假数据。
+
+## 构建
+
+环境：JDK 21、Android SDK Platform 37.2、Build-Tools 37.0.0。
+
+```bash
+./gradlew :app:assembleDebug
+# 产物：app/build/outputs/apk/debug/app-debug.apk
+```
+
+CI：`.github/workflows/build-apk.yml` 在 `ubuntu-latest` 上用 `./gradlew :app:assembleDebug` 编译 debug 签名 APK，校验后上传 `StationScreen-Android-apk` 产物（含 `StationScreen-Android.apk` 与 `apk-sha256.txt`）。
+
+## 实际采用的版本
+
+| 组件 | 版本 |
+| --- | --- |
+| Backdrop（`io.github.kyant0:backdrop`） | 2.0.2（依赖 `io.github.kyant0:shapes:1.2.1`） |
+| Kotlin / Compose Compiler 插件 | 2.4.21 |
+| Compose Multiplatform 工件（Android 解析到 androidx Compose） | 1.13.0 |
+| Android Gradle Plugin | 9.5.3（内置 Kotlin） |
+| Gradle | 9.9.3 |
+| compileSdk / targetSdk | 37.2 / 37（Backdrop AAR 要求 `minCompileSdk=37, minCompileMinorSdk=2`） |
+| minSdk | 26（Android 8.0） |
+| activity-compose / core-ktx | 1.13.0 / 1.19.1 |
+
+## 工程结构
+
+```
+app/src/main/java/com/andy/stationscreen/
+  MainActivity.kt        入口（edge-to-edge + Compose）
+  Models.kt              宽松 JSON 解析的数据模型
+  ApiClient.kt           HttpURLConnection 客户端
+  BoardRules.kt          上下行 / 检票候车 / 翻页 / 北京时间规则
+  AppStore.kt            状态、定时刷新、目录与搜索
+  Theme.kt               深 / 浅双主题与外观模式
+  Glass.kt               Backdrop 液态玻璃表面与降级实现
+  Components.kt          Panel、徽标、状态胶囊、数据来源卡片、手绘图标
+  Root.kt                顶栏、车站切换、底部悬浮玻璃导航栏
+  StationInfoScreen.kt   01 车站信息
+  ShowBoardScreen.kt     02 车站大屏
+  StationPickerScreen.kt 全国车站搜索
+  SettingsScreen.kt      设置与关于
+app/src/main/res/xml/network_security_config.xml
+scripts/make_icons.py    由 artwork/appicon-1024.png 生成 launcher 图标
+```
+
+## 已知限制
+
+- 仅限个人侧载，非官方数据：车次来自 12306 微信小程序「车站大屏」接口的非官方代理，不是铁路官方授权实时数据；不提供正晚点与检票口。
+- 上行 / 下行按车次号末位奇偶推断，检票 / 候车按计划开点本地推断，均仅供参考。
+- 真实 AGSL 折射仅在 Android 13+ 开启；Android 8–12 为磨砂降级外观。
+- 使用 debug 签名（个人侧载可直接安装）；未上架应用商店。
