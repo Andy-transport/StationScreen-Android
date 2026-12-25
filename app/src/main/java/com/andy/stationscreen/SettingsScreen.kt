@@ -121,7 +121,7 @@ fun SettingsScreen(store: AppStore) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle("关于本应用")
                         InfoRow("名称", "车站信息屏")
-                        InfoRow("版本", "1.0.2 (3)")
+                        InfoRow("版本", "1.0.4 (5)")
                         InfoRow("包名", "com.andy.stationscreen")
                         InfoRow("最低系统", "Android 8.0 (API 26)")
                         InfoRow("液态玻璃", "Backdrop 2.0.2 · 底部导航栏在 Android 13+ 使用真实 AGSL 折射；其余控件与 Android 8–12 使用磨砂 + 暖金描边")

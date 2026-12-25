@@ -43,6 +43,14 @@ v1.0.2 真机实测「过渡动画生硬、卡」，v1.0.3 针对 GPU 渲染与 
 - **消灭「每秒全页重组」**：`AppStore.nowMs` 每秒更新曾被顶栏、时钟、每张车次卡片、数据来源卡片、大屏整张表直接读取。v1.0.3 把时钟读数下沉到 `NowDateText` / `NowClockText` / `FetchedAgeItem` / `NextRefreshText` / `BoardPagerText` 等最小 Composable；新增 `AppStore.nowMinuteMs` 分钟桶，车次状态（`TrainStatusPill`）、筛选结果（`StationInfoScreen`）、大屏车次模型（`BoardBody`，`filledModel` 过滤 + 排序每分钟才重算一次）全部用 `derivedStateOf` 按分钟派生，翻页页码按 20 秒节拍派生。
 - **红线与功能全部保留**：`layerBackdrop` 兄弟层红线（记录层内无任何 `drawBackdrop`）、`CrashGuard` 安全模式、API 26–32 磨砂降级、深浅模式、550W 片头与开关、零 WebView、`network_security_config`（仅 `39.106.52.177` 放行 HTTP）。
 
+## 滑动动画优化（v1.0.4）
+
+- **页面改为原生 `HorizontalPager`**：`01 车站信息 ↔ 02 车站大屏` 由 `AnimatedContent` 换成 `HorizontalPager`（`beyondViewportPageCount = 1`，弹簧吸附 `dampingRatio = 0.92, stiffness = 420`，位置阈值 0.42），手势中两页直接跟手，松手后不再另播一次整屏动画；打开片头 / 选站 / 设置期间 `userScrollEnabled = false`。
+- **底栏与 Pager 同源**：`NavIndicator` 位置直接读取 Pager 的连续进度（`currentPage + currentPageOffsetFraction`），页面滑动、点击 Tab、在玻璃胶囊上拖动都驱动同一个位置；只有完全吸附后才通过 `snapshotFlow` 调用 `store.switchMode`（大屏翻页计时等业务状态仍只在整页停稳后切换）。
+- **底栏拖动**：`pointerInput` + 手写速度投影改为 `draggable` + 单一 `Channel` 驱动的 `pager.scroll(MutatePriority.UserInput)` 协程，整个手势不为每个触摸事件启动协程；松手按速度投影吸附到最近页。组合被销毁时 `DisposableEffect` 关闭通道并取消协程，防止泄漏。
+- **指示器果冻形变精简**：中间位置（两页之间）水平略拉长 +4.5% / 垂直压扁 −3.5%，按压时再放大 2%，仍只走 `graphicsLayer`，零采样。
+- **不变的红线**：底栏 `LiquidGlassSurface` 仍是唯一采样点且参数固定（`blur(6dp) + lens(10dp, 14dp)`），`layerBackdrop` 只包裹 Pager 内容层，记录层内没有任何 `drawBackdrop`；`NavIndicator` 仍是零采样胶囊。
+
 ## 崩溃安全网（v1.0.1 新增）
 
 - `StationScreenApplication` 安装 `Thread.setDefaultUncaughtExceptionHandler`，把未捕获异常完整堆栈（时间、线程、机型 / Android 版本、堆栈）同步写入 `SharedPreferences`。

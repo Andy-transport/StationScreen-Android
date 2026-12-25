@@ -3,23 +3,17 @@ package com.andy.stationscreen
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -41,6 +35,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,11 +49,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -67,14 +65,12 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
@@ -84,16 +80,11 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
-import com.kyant.backdrop.drawBackdrop
-import com.kyant.backdrop.effects.blur
-import com.kyant.backdrop.effects.lens
-import com.kyant.backdrop.effects.vibrancy
-import com.kyant.backdrop.highlight.Highlight
-import com.kyant.backdrop.highlight.HighlightStyle
-import com.kyant.backdrop.shadow.InnerShadow
-import com.kyant.backdrop.shadow.Shadow
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -148,6 +139,19 @@ fun StationScreenApp(store: AppStore) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // 页面和玻璃胶囊共享同一个位置；只在完整吸附后更新业务模式（包括大屏翻页计时）。
+    val modes = remember { listOf(AppStore.Mode.INFO, AppStore.Mode.BOARD) }
+    val pager = rememberPagerState(initialPage = store.mode.ordinal) { modes.size }
+    LaunchedEffect(pager) {
+        snapshotFlow {
+            if (!pager.isScrollInProgress && abs(pager.currentPageOffsetFraction) < 0.001f) {
+                pager.settledPage
+            } else null
+        }.collect { page ->
+            if (page != null && store.mode != modes[page]) store.switchMode(modes[page])
+        }
+    }
+
     CompositionLocalProvider(LocalPalette provides palette) {
         Box(Modifier.fillMaxSize().background(palette.background)) {
             // 内容层：整屏滚动内容录进 backdrop 图层，仅供记录层**之外**的底部悬浮玻璃导航栏采样。
@@ -161,27 +165,20 @@ fun StationScreenApp(store: AppStore) {
                     .then(if (sampleBackdrop) Modifier.layerBackdrop(backdrop) else Modifier)
                     .background(palette.background)
             ) {
-                // 01 车站信息 ↔ 02 车站大屏：轻量交叉淡入淡出 + 6% 水平位移（无缩放、无尺寸动画），
-                // 缩短到 180/130ms，切换瞬间响应、尽量少拖动整屏 backdrop 重录。
-                AnimatedContent(
-                    targetState = store.mode,
+                // 原生水平 Pager：手势中两页直接跟手，不再等松手后另播一次整屏动画。
+                HorizontalPager(
+                    state = pager,
                     modifier = Modifier.fillMaxSize(),
-                    transitionSpec = {
-                        val direction = if (targetState.ordinal > initialState.ordinal) 1 else -1
-                        val enterFade = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
-                        val exitFade = tween<Float>(durationMillis = 130, easing = FastOutSlowInEasing)
-                        val slideSpec = tween<IntOffset>(durationMillis = 190, easing = FastOutSlowInEasing)
-                        (
-                            fadeIn(animationSpec = enterFade, initialAlpha = 0.25f) +
-                                slideInHorizontally(animationSpec = slideSpec) { fullWidth -> direction * (fullWidth / 16) }
-                            ) togetherWith (
-                            fadeOut(animationSpec = exitFade, targetAlpha = 0f) +
-                                slideOutHorizontally(animationSpec = slideSpec) { fullWidth -> -direction * (fullWidth / 24) }
-                            )
-                    },
-                    label = "tabContent"
-                ) { mode ->
-                    when (mode) {
+                    beyondViewportPageCount = 1,
+                    userScrollEnabled = !showIntro && !store.showPicker && !store.showSettings,
+                    flingBehavior = PagerDefaults.flingBehavior(
+                        state = pager,
+                        snapPositionalThreshold = 0.42f,
+                        snapAnimationSpec = spring(dampingRatio = 0.92f, stiffness = 420f)
+                    ),
+                    key = { modes[it] }
+                ) { page ->
+                    when (modes[page]) {
                         AppStore.Mode.INFO -> StationInfoScreen(store)
                         AppStore.Mode.BOARD -> ShowBoardScreen(store)
                     }
@@ -190,7 +187,7 @@ fun StationScreenApp(store: AppStore) {
 
             // 底部悬浮液态玻璃导航栏：位于记录层外的兄弟节点，采样内容层 backdrop 绘制毛玻璃 + 折射。
             BottomGlassNav(
-                store = store,
+                pager = pager,
                 backdrop = if (sampleBackdrop) backdrop else null,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -309,44 +306,30 @@ fun StationSwitchBar(store: AppStore) {
 
 // MARK: - 底部悬浮液态玻璃导航栏
 
-/// 底部悬浮液态玻璃导航栏（全应用唯一采样内容层 backdrop 的容器）：
-/// - 外层胶囊只做 **1 次** 轻量固定折射：vibrancy + blur(6dp) + lens(10dp, 14dp, 单次采样) + 高光 + 双层细描边；
-///   半径是固定常量，按压/拖动途中不改任何 RenderEffect 参数，避免逐帧重建模糊核 / AGSL shader；
-/// - 选中指示器是 **零采样** 轻玻璃高光胶囊（半透明暖金/白渐变 + 顶部高光细描边 + 轻投影），
-///   只走 graphicsLayer 的 translationX / scaleX / scaleY 硬件图层合成，120fps 滑动不产生任何采样开销；
-/// - 支持在底栏上水平拖动跟手移动指示器（直接 `snapTo`，无调度延迟），松手按位置 + 速度投影吸附到最近 tab，
-///   弹簧干脆利落（高刚度、较高阻尼、几乎不过冲）。
-///
-/// ⚠️ 层级红线：底栏整体位于内容层 `layerBackdrop` 记录层**之外**（兄弟节点）；指示器已不再采样 backdrop。
-/// 内容层子树内没有任何 drawBackdrop，因此不会出现「记录层采样自身」的循环（该循环是 v1.0.0 冷启动 SIGSEGV 的根因）。
+/// 底栏与原生 Pager 同源：页面滑动、点击 Tab、拖动胶囊都驱动同一个位置。
+/// 仍只对内容层做一次固定折射采样；记录层内不允许 drawBackdrop。
+private data class NavPagerDrag(val deltas: Channel<Float>, val job: Job)
+
+private fun pagerProgress(pager: PagerState): Float =
+    (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, (pager.pageCount - 1).toFloat())
+
 @Composable
-fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Modifier) {
+private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val modes = remember { listOf(AppStore.Mode.INFO, AppStore.Mode.BOARD) }
-    val lastIndex = (modes.size - 1).toFloat()
-
-    // 指示器位置（tab 索引单位 0f..1f）与按压强度（0f..1f）。
-    val indicator = remember {
-        Animatable(store.mode.ordinal.toFloat().coerceIn(0f, lastIndex))
-    }
     val press = remember { Animatable(0f) }
-    var isDragging by remember { mutableStateOf(false) }
-    var dragVelocity by remember { mutableFloatStateOf(0f) }
-
-    // 干脆利落的跟手弹簧：高刚度 + 较高阻尼，几乎不过冲，松手立刻到位。
-    val indicatorSpring = remember {
-        spring<Float>(dampingRatio = 0.88f, stiffness = 620f, visibilityThreshold = 0.002f)
-    }
+    var dragSession by remember { mutableStateOf<NavPagerDrag?>(null) }
     val pressSpring = remember {
-        spring<Float>(dampingRatio = 0.70f, stiffness = 640f, visibilityThreshold = 0.001f)
+        spring<Float>(dampingRatio = 0.82f, stiffness = 560f, visibilityThreshold = 0.001f)
     }
+    val settleSpring = remember { spring<Float>(dampingRatio = 0.92f, stiffness = 420f) }
 
-    // 外部切换（点击 tab / 程序调用）：指示器连续滑向目标 tab。
-    LaunchedEffect(store.mode) {
-        val target = store.mode.ordinal.toFloat().coerceIn(0f, lastIndex)
-        if (!isDragging && indicator.targetValue != target) {
-            indicator.animateTo(target, indicatorSpring)
+    // 拖动中途离开组合（进设置/片头覆盖等）时关闭通道并取消滚动协程，避免悬空协程泄漏。
+    DisposableEffect(Unit) {
+        onDispose {
+            dragSession?.deltas?.close()
+            dragSession?.job?.cancel()
         }
     }
 
@@ -358,6 +341,9 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
     ) {
         val tabWidth = ((maxWidth - 8.dp) / 2).coerceAtLeast(1.dp)
         val tabWidthPx = with(density) { tabWidth.toPx() }.coerceAtLeast(1f)
+        val dragState = rememberDraggableState { delta ->
+            if (delta.isFinite()) dragSession?.deltas?.trySend(delta)
+        }
 
         LiquidGlassSurface(
             backdrop = backdrop,
@@ -374,83 +360,71 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(tabWidthPx, modes.size) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            val startX = down.position.x
-                            var dragging = false
-                            var lastX = startX
-                            var lastUptime = down.uptimeMillis
-                            dragVelocity = 0f
-                            scope.launch { press.animateTo(1f, pressSpring) }
-                            try {
-                                while (true) {
-                                    val event = awaitPointerEvent()
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed) break
-                                    val dx = change.position.x - lastX
-                                    val dt = change.uptimeMillis - lastUptime
-                                    lastX = change.position.x
-                                    lastUptime = change.uptimeMillis
-                                    if (!dragging && abs(change.position.x - startX) > viewConfiguration.touchSlop) {
-                                        dragging = true
-                                        isDragging = true
-                                    }
-                                    if (dragging) {
-                                        change.consume()
-                                        val next = (indicator.value + dx / tabWidthPx).coerceIn(0f, lastIndex)
-                                        // 直接挂起 snapTo：不经 Coroutine 调度，跟手无额外一帧延迟。
-                                        scope.launch(start = CoroutineStart.UNDISPATCHED) { indicator.snapTo(next) }
-                                        if (dt > 0L) {
-                                            val rawVelocity = (dx / dt) * 1000f / tabWidthPx
-                                            if (rawVelocity.isFinite()) {
-                                                dragVelocity += (rawVelocity - dragVelocity) * 0.45f
-                                            } else {
-                                                dragVelocity = 0f
-                                            }
-                                        }
-                                    }
-                                }
-                            } finally {
-                                val releaseVelocity = dragVelocity
-                                dragVelocity = 0f
-                                scope.launch { press.animateTo(0f, pressSpring) }
-                                if (dragging) {
-                                    // 位置 + 速度投影后取最近 tab，松手吸附切换。
-                                    val projected = indicator.value +
-                                        (releaseVelocity * 0.04f).coerceIn(-0.30f, 0.30f)
-                                    val target = projected.roundToInt().coerceIn(0, modes.size - 1)
-                                    val targetMode = modes[target]
-                                    isDragging = false
-                                    scope.launch {
-                                        indicator.animateTo(
-                                            targetValue = target.toFloat(),
-                                            animationSpec = indicatorSpring,
-                                            initialVelocity = (releaseVelocity * 0.45f).coerceIn(-10f, 10f)
-                                        )
-                                    }
-                                    if (targetMode != store.mode) {
-                                        store.switchMode(targetMode)
+                    .draggable(
+                        state = dragState,
+                        orientation = Orientation.Horizontal,
+                        onDragStarted = {
+                            dragSession?.let { old ->
+                                old.deltas.close()
+                                old.job.cancel()
+                            }
+                            val deltas = Channel<Float>(Channel.UNLIMITED)
+                            // 整个手势共用一个受 Pager 滚动互斥锁保护的协程；
+                            // 不为每个触摸事件启动协程或重建 RenderEffect。
+                            val job = scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                pager.scroll(MutatePriority.UserInput) {
+                                    for (delta in deltas) {
+                                        val pagePx = pager.layoutInfo.pageSize.coerceAtLeast(1)
+                                        scrollBy(delta / tabWidthPx * pagePx)
                                     }
                                 }
                             }
+                            dragSession = NavPagerDrag(deltas, job)
+                            scope.launch { press.animateTo(1f, pressSpring) }
+                        },
+                        onDragStopped = { velocity ->
+                            val session = dragSession
+                            if (session != null) {
+                                session.deltas.close()
+                                session.job.join()
+                                if (dragSession === session) {
+                                    dragSession = null
+                                    scope.launch { press.animateTo(0f, pressSpring) }
+                                    val v = if (velocity.isFinite()) velocity / tabWidthPx else 0f
+                                    val target = (pagerProgress(pager) + (v * 0.075f).coerceIn(-0.28f, 0.28f))
+                                        .roundToInt().coerceIn(0, modes.lastIndex)
+                                    // 从当前实际位置连续吸附，不重新启动独立的指示器动画。
+                                    pager.animateScrollToPage(target, animationSpec = settleSpring)
+                                }
+                            }
                         }
-                    }
+                    )
             ) {
                 NavIndicator(
                     width = tabWidth,
-                    indicator = indicator,
-                    press = press,
-                    isDragging = { isDragging },
-                    dragVelocity = { dragVelocity },
+                    progress = { pagerProgress(pager) },
+                    pressProgress = { press.value },
                     modifier = Modifier.fillMaxHeight()
                 )
                 Row(
                     modifier = Modifier.fillMaxSize(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    NavTab(store, AppStore.Mode.INFO, Modifier.weight(1f))
-                    NavTab(store, AppStore.Mode.BOARD, Modifier.weight(1f))
+                    modes.forEachIndexed { page, mode ->
+                        NavTab(
+                            mode = mode,
+                            selected = pager.currentPage == page,
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                scope.launch {
+                                    pager.animateScrollToPage(
+                                        page,
+                                        animationSpec = tween(280, easing = FastOutSlowInEasing)
+                                    )
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -462,10 +436,8 @@ fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Mo
 @Composable
 private fun NavIndicator(
     width: Dp,
-    indicator: Animatable<Float, AnimationVector1D>,
-    press: Animatable<Float, AnimationVector1D>,
-    isDragging: () -> Boolean,
-    dragVelocity: () -> Float,
+    progress: () -> Float,
+    pressProgress: () -> Float,
     modifier: Modifier = Modifier
 ) {
     val p = LocalPalette.current
@@ -500,19 +472,15 @@ private fun NavIndicator(
         )
     }
 
-    // 位移 + 速度果冻拉伸全部写在图层块里（只读状态，不触发重组）。
+    // 位置直接来自 Pager；仅在图层读取连续状态，避免每帧重组。
     val layerBlock: GraphicsLayerScope.() -> Unit = {
-        val value = indicator.value
-        translationX = (if (value.isFinite()) value.coerceIn(0f, 1f) else 0f) * widthPx
-        val progress = sanitizeProgress(press.value)
-        val rawVelocity = if (isDragging()) dragVelocity() else indicator.velocity
-        val v = if (rawVelocity.isFinite()) (rawVelocity / 14f).coerceIn(-1f, 1f) else 0f
-        val stretch = (v * 0.12f).coerceIn(-0.05f, 0.05f)
-        val squash = (v * 0.18f).coerceIn(-0.04f, 0.04f)
-        val base = 1f + 0.03f * progress
+        val position = progress().let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+        translationX = position * widthPx
+        val pressed = sanitizeProgress(pressProgress())
+        val between = 4f * position * (1f - position)
         transformOrigin = TransformOrigin(0.5f, 0.5f)
-        scaleX = base * (1f + stretch)
-        scaleY = base * (1f - squash)
+        scaleX = 1f + 0.045f * between + 0.02f * pressed
+        scaleY = 1f - 0.035f * between + 0.02f * pressed
     }
 
     Box(
@@ -529,7 +497,7 @@ private fun NavIndicator(
             .clip(shape)
             .drawBehind {
                 drawRect(fillBrush)
-                val progress = sanitizeProgress(press.value)
+                val progress = sanitizeProgress(pressProgress())
                 val overlay = (if (dark) 0.07f else 0.18f) * progress
                 if (overlay > 0.001f) drawRect(Color.White.copy(alpha = overlay))
                 // 顶部高光细描边 + 内圈柔光：轻玻璃质感，无需采样。
@@ -545,9 +513,8 @@ private fun NavIndicator(
 }
 
 @Composable
-private fun RowScope.NavTab(store: AppStore, mode: AppStore.Mode, modifier: Modifier) {
+private fun RowScope.NavTab(mode: AppStore.Mode, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
-    val selected = store.mode == mode
     val interaction = remember { MutableInteractionSource() }
     val tabPressScale = rememberPressScale(interaction, pressedScale = 0.92f)
     val active = androidx.compose.animation.core.animateFloatAsState(
@@ -578,7 +545,7 @@ private fun RowScope.NavTab(store: AppStore, mode: AppStore.Mode, modifier: Modi
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Tab,
-                onClick = { store.switchMode(mode) }
+                onClick = onClick
             )
             .padding(vertical = 6.dp),
         verticalArrangement = Arrangement.Center,
