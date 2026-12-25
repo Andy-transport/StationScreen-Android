@@ -53,6 +53,12 @@ enum class GlassTone(val tintOpacity: Float) {
 /// Android 13+（API 33）启用真实 AGSL 折射 / 高光 / 模糊；API 26–32 自动降级为半透明磨砂 + 暖金描边。
 fun isLiquidGlassSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
+/// 本次进程是否允许启用 Backdrop 实时采样：
+/// - 仅 Android 13+（API 33）启用（Backdrop 2.0.2 的 blur 需要 API 31 的 RenderEffect，
+///   lens 需要 API 33 的 AGSL RuntimeShader；库内部也各自按 SDK_INT 判断，这里再兜一层）。
+/// - 上次运行发生过未捕获崩溃（[CrashGuard.safeMode]）时自动关闭，退回磨砂材质，优先保证能启动。
+fun canSampleBackdrop(): Boolean = isLiquidGlassSupported() && !CrashGuard.safeMode
+
 @Composable
 fun rememberPressScale(interactionSource: MutableInteractionSource, pressedScale: Float = 0.96f): Float {
     val pressed by interactionSource.collectIsPressedAsState()
@@ -65,20 +71,73 @@ fun rememberPressScale(interactionSource: MutableInteractionSource, pressedScale
 }
 
 /**
- * 液态玻璃表面：
- * - API 33+：通过 `drawBackdrop` 采样背景层，叠加 vibrancy + blur + lens 折射 + 高光 + 投影，
- *   并按压缩放（弹性按压），在表面层叠加玻璃底色 / 金色染色。
- * - API 26–32：半透明磨砂底 + 渐变描边（白 → 暖金），保持同样的按压形变。
+ * 磨砂玻璃表面（默认）：半透明磨砂底 + 渐变描边（白 → 暖金）+ 弹性按压形变。
+ * 不做任何 Backdrop 采样，因此可以安全地放在 `Modifier.layerBackdrop(...)` 记录层内部。
  */
 @Composable
 fun GlassSurface(
-    backdrop: Backdrop,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(14.dp),
     tone: GlassTone = GlassTone.NEUTRAL,
     onClick: (() -> Unit)? = null,
     role: Role = Role.Button,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    content: @Composable BoxScope.() -> Unit
+) {
+    GlassSurfaceImpl(
+        backdrop = null,
+        modifier = modifier,
+        shape = shape,
+        tone = tone,
+        onClick = onClick,
+        role = role,
+        contentPadding = contentPadding,
+        content = content
+    )
+}
+
+/**
+ * 液态玻璃表面（仅用于记录层**之外**的悬浮控件，例如底部悬浮导航栏）：
+ * - Android 13+ 且未处于安全模式：通过 `drawBackdrop` 采样兄弟层 `layerBackdrop`，
+ *   叠加 vibrancy + blur + lens 折射 + 高光 + 投影。
+ * - 其他情况：自动降级为磨砂材质。
+ *
+ * ⚠️ 严禁把任何使用 `drawBackdrop` 的节点放进它采样的 `Modifier.layerBackdrop(backdrop)` 子树里：
+ * 记录层会采样正在录制的自身图层，形成循环引用并在 RenderThread 触发 SIGSEGV native 崩溃
+ * （Java 层 try/catch 抓不到，表现为冷启动闪退）。Backdrop 官方文档 “Glass on glass / 层采样自身” 同样说明这一点。
+ */
+@Composable
+fun LiquidGlassSurface(
+    backdrop: Backdrop?,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(14.dp),
+    tone: GlassTone = GlassTone.NEUTRAL,
+    onClick: (() -> Unit)? = null,
+    role: Role = Role.Button,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    content: @Composable BoxScope.() -> Unit
+) {
+    GlassSurfaceImpl(
+        backdrop = backdrop,
+        modifier = modifier,
+        shape = shape,
+        tone = tone,
+        onClick = onClick,
+        role = role,
+        contentPadding = contentPadding,
+        content = content
+    )
+}
+
+@Composable
+private fun GlassSurfaceImpl(
+    backdrop: Backdrop?,
+    modifier: Modifier,
+    shape: Shape,
+    tone: GlassTone,
+    onClick: (() -> Unit)?,
+    role: Role,
+    contentPadding: PaddingValues,
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = LocalPalette.current
@@ -100,7 +159,7 @@ fun GlassSurface(
         scaleY = scale
     }
 
-    if (isLiquidGlassSupported()) {
+    if (backdrop != null && canSampleBackdrop()) {
         val surfaceColor = palette.glassSurface
         val gold = palette.gold
         val dark = palette.isDark
@@ -158,10 +217,9 @@ fun GlassSurface(
     }
 }
 
-/// 胶囊 / 圆形 / 圆角玻璃按钮：内容为一枚横向排列的 Row。
+/// 胶囊 / 圆形 / 圆角玻璃按钮：内容为一枚横向排列的 Row（磨砂材质，不采样 backdrop）。
 @Composable
 fun GlassButton(
-    backdrop: Backdrop,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(50),
@@ -173,6 +231,36 @@ fun GlassButton(
     content: @Composable RowScope.() -> Unit
 ) {
     GlassSurface(
+        modifier = modifier,
+        shape = shape,
+        tone = tone,
+        onClick = onClick,
+        contentPadding = PaddingValues(horizontal = horizontalPadding, vertical = verticalPadding)
+    ) {
+        Row(
+            modifier = rowModifier,
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = horizontalArrangement,
+            content = content
+        )
+    }
+}
+
+/// 液态玻璃胶囊按钮（仅限记录层之外的悬浮控件使用）。
+@Composable
+fun LiquidGlassButton(
+    backdrop: Backdrop?,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    shape: Shape = RoundedCornerShape(50),
+    tone: GlassTone = GlassTone.NEUTRAL,
+    horizontalPadding: Dp = 11.dp,
+    verticalPadding: Dp = 7.dp,
+    rowModifier: Modifier = Modifier,
+    horizontalArrangement: Arrangement.Horizontal = Arrangement.spacedBy(4.dp),
+    content: @Composable RowScope.() -> Unit
+) {
+    LiquidGlassSurface(
         backdrop = backdrop,
         modifier = modifier,
         shape = shape,

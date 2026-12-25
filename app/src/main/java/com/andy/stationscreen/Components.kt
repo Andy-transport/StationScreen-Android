@@ -47,7 +47,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
 import kotlinx.coroutines.launch
 import kotlin.math.cos
 import kotlin.math.sin
@@ -374,7 +373,6 @@ fun LabeledTime(title: String, value: String, nextDay: Boolean = false) {
 
 @Composable
 fun InfoMessageCard(
-    backdrop: Backdrop,
     title: String,
     detail: String,
     isError: Boolean = false,
@@ -390,7 +388,6 @@ fun InfoMessageCard(
             BasicText(detail, style = textStyle(p.textSecondary, 12))
             if (retry != null) {
                 GlassButton(
-                    backdrop = backdrop,
                     onClick = retry,
                     tone = GlassTone.PRIMARY,
                     horizontalPadding = 11.dp,
@@ -406,7 +403,7 @@ fun InfoMessageCard(
 // MARK: - 数据来源卡片（01 / 02 共用）
 
 @Composable
-fun SourceCard(store: AppStore, slot: AppStore.StationSlot, backdrop: Backdrop) {
+fun SourceCard(store: AppStore, slot: AppStore.StationSlot) {
     val p = LocalPalette.current
     val scope = rememberCoroutineScope()
     Panel {
@@ -452,7 +449,7 @@ fun SourceCard(store: AppStore, slot: AppStore.StationSlot, backdrop: Backdrop) 
                             )
                         }
                     }
-                    RefreshRow(store, slot, backdrop, scope)
+                    RefreshRow(store, slot, scope)
                     warningText(payload, slot)?.let { warning ->
                         BasicText(warning, style = textStyle(p.red, 12, FontWeight.Medium))
                     }
@@ -486,7 +483,7 @@ fun SourceCard(store: AppStore, slot: AppStore.StationSlot, backdrop: Backdrop) 
                         "车次数据暂时不可用：${slot.error}。将自动重试，也可点击「立即刷新」。",
                         style = textStyle(p.red, 12)
                     )
-                    RefreshRow(store, slot, backdrop, scope)
+                    RefreshRow(store, slot, scope)
                 }
                 else -> {
                     Row(
@@ -531,7 +528,6 @@ private fun MetaItem(title: String, value: String, modifier: Modifier = Modifier
 private fun RefreshRow(
     store: AppStore,
     slot: AppStore.StationSlot,
-    backdrop: Backdrop,
     scope: kotlinx.coroutines.CoroutineScope
 ) {
     val p = LocalPalette.current
@@ -545,7 +541,6 @@ private fun RefreshRow(
             modifier = Modifier.weight(1f)
         )
         GlassButton(
-            backdrop = backdrop,
             onClick = { scope.launch { store.refreshTrains(force = true) } },
             tone = GlassTone.PRIMARY,
             horizontalPadding = 10.dp,

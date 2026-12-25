@@ -79,7 +79,8 @@ fun StationScreenApp(store: AppStore) {
     val palette = if (isDark) DarkPalette else LightPalette
 
     // 仅冷启动时播放一次 550W 片头；播放期间主界面已在后台加载数据。
-    var showIntro by remember { mutableStateOf(store.introEnabled) }
+    // 上次运行崩溃过时（CrashGuard 有记录）不播片头，直接露出主界面（崩溃日志由 MainActivity 的原生对话框展示）。
+    var showIntro by remember { mutableStateOf(store.introEnabled && CrashGuard.pendingReport == null) }
 
     val view = LocalView.current
     SideEffect {
@@ -112,23 +113,27 @@ fun StationScreenApp(store: AppStore) {
 
     CompositionLocalProvider(LocalPalette provides palette) {
         Box(Modifier.fillMaxSize().background(palette.background)) {
-            // 背景层：滚动内容全部绘入 backdrop 图层，供底部悬浮玻璃栏与各玻璃控件采样折射。
+            // 内容层：整屏滚动内容录进 backdrop 图层，仅供记录层**之外**的底部悬浮玻璃导航栏采样。
+            // ⚠️ 记录层子树内部不得再有任何 drawBackdrop（GlassSurface / GlassButton 都是不采样的磨砂材质），
+            // 否则记录层会采样正在录制的自身图层，形成循环并在 RenderThread 触发 SIGSEGV 冷启动闪退。
             val backdrop = rememberLayerBackdrop()
+            val sampleBackdrop = canSampleBackdrop()
             Box(
                 Modifier
                     .fillMaxSize()
-                    .layerBackdrop(backdrop)
+                    .then(if (sampleBackdrop) Modifier.layerBackdrop(backdrop) else Modifier)
                     .background(palette.background)
             ) {
                 when (store.mode) {
-                    AppStore.Mode.INFO -> StationInfoScreen(store, backdrop)
-                    AppStore.Mode.BOARD -> ShowBoardScreen(store, backdrop)
+                    AppStore.Mode.INFO -> StationInfoScreen(store)
+                    AppStore.Mode.BOARD -> ShowBoardScreen(store)
                 }
             }
 
+            // 底部悬浮液态玻璃导航栏：位于记录层外的兄弟节点，是全应用唯一采样 backdrop 的控件。
             BottomGlassNav(
                 store = store,
-                backdrop = backdrop,
+                backdrop = if (sampleBackdrop) backdrop else null,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -156,7 +161,7 @@ fun StationScreenApp(store: AppStore) {
 // MARK: - 顶部栏
 
 @Composable
-fun AppTopBar(store: AppStore, backdrop: Backdrop) {
+fun AppTopBar(store: AppStore) {
     val p = LocalPalette.current
     val mode = store.mode
     Column(
@@ -190,7 +195,6 @@ fun AppTopBar(store: AppStore, backdrop: Backdrop) {
                 BasicText("北京时间 · 真实走时", style = textStyle(p.textMuted, 9))
             }
             GlassSurface(
-                backdrop = backdrop,
                 modifier = Modifier.size(38.dp),
                 shape = CircleShape,
                 tone = GlassTone.NEUTRAL,
@@ -201,12 +205,12 @@ fun AppTopBar(store: AppStore, backdrop: Backdrop) {
                 }
             }
         }
-        StationSwitchBar(store, backdrop)
+        StationSwitchBar(store)
     }
 }
 
 @Composable
-fun StationSwitchBar(store: AppStore, backdrop: Backdrop) {
+fun StationSwitchBar(store: AppStore) {
     val p = LocalPalette.current
     Row(
         modifier = Modifier
@@ -218,7 +222,6 @@ fun StationSwitchBar(store: AppStore, backdrop: Backdrop) {
         for (station in store.quickStations) {
             val active = store.selectedStationId == station.id
             GlassButton(
-                backdrop = backdrop,
                 onClick = { store.selectStation(station.id) },
                 tone = if (active) GlassTone.SELECTED else GlassTone.NEUTRAL
             ) {
@@ -228,13 +231,12 @@ fun StationSwitchBar(store: AppStore, backdrop: Backdrop) {
                 )
             }
         }
-        GlassButton(backdrop = backdrop, onClick = { store.showPicker = true }) {
+        GlassButton(onClick = { store.showPicker = true }) {
             GlyphIcon(Glyph.SEARCH, p.textSecondary, 12.dp)
             BasicText("全国车站", style = textStyle(p.textSecondary, 12, FontWeight.SemiBold))
         }
         if (!store.isCurrentStationQuick) {
             GlassSurface(
-                backdrop = backdrop,
                 shape = RoundedCornerShape(50),
                 tone = GlassTone.SELECTED,
                 contentPadding = PaddingValues(horizontal = 11.dp, vertical = 7.dp)
@@ -251,8 +253,8 @@ fun StationSwitchBar(store: AppStore, backdrop: Backdrop) {
 // MARK: - 底部悬浮液态玻璃导航栏
 
 @Composable
-fun BottomGlassNav(store: AppStore, backdrop: Backdrop, modifier: Modifier = Modifier) {
-    GlassSurface(
+fun BottomGlassNav(store: AppStore, backdrop: Backdrop?, modifier: Modifier = Modifier) {
+    LiquidGlassSurface(
         backdrop = backdrop,
         modifier = modifier
             .widthIn(max = 420.dp)

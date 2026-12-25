@@ -36,11 +36,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
 
 /// 01 车站信息：实时车次列表 + 搜索 + 筛选。
 @Composable
-fun StationInfoScreen(store: AppStore, backdrop: Backdrop) {
+fun StationInfoScreen(store: AppStore) {
     val p = LocalPalette.current
     val slot = store.currentSlot
     val payload = slot.payload
@@ -53,24 +52,23 @@ fun StationInfoScreen(store: AppStore, backdrop: Backdrop) {
     ) {
         item(key = "header") {
             Column {
-                AppTopBar(store, backdrop)
+                AppTopBar(store)
                 Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
             }
         }
         item(key = "source") {
-            SourceCard(store, slot, backdrop)
+            SourceCard(store, slot)
         }
         item(key = "identity") { StationIdentityCard(store) }
 
         if (payload != null) {
             val rows = store.filteredTrains(payload)
             item(key = "stats") { StatsStrip(store, payload, rows.size) }
-            item(key = "filters") { InfoFilterBar(store, backdrop) }
+            item(key = "filters") { InfoFilterBar(store) }
             if (rows.isEmpty()) {
                 item(key = "empty") {
                     val total = payload.counts?.total ?: payload.trains.size
                     InfoMessageCard(
-                        backdrop = backdrop,
                         title = if (total > 0) "没有符合当前筛选条件的车次。" else "接口当天返回 0 趟车次。",
                         detail = if (total > 0) "试试清空搜索词，或切回「全部」。" else "请稍后刷新，或切换其他车站查看。"
                     )
@@ -83,7 +81,6 @@ fun StationInfoScreen(store: AppStore, backdrop: Backdrop) {
         } else if (slot.loading) {
             item(key = "loading") {
                 InfoMessageCard(
-                    backdrop = backdrop,
                     title = "正在读取 12306 车站大屏的当天全部车次…",
                     detail = "首次加载通常需要几秒钟，请稍候。"
                 )
@@ -91,7 +88,6 @@ fun StationInfoScreen(store: AppStore, backdrop: Backdrop) {
         } else {
             item(key = "error") {
                 InfoMessageCard(
-                    backdrop = backdrop,
                     title = "车次数据暂时不可用",
                     detail = if (slot.error.isEmpty()) "将自动重试，也可点击「立即刷新」。"
                     else "${slot.error}。将自动重试，也可点击「立即刷新」。",
@@ -179,11 +175,10 @@ private fun StatChip(title: String, value: Int, strong: Boolean = false, muted: 
 }
 
 @Composable
-fun InfoFilterBar(store: AppStore, backdrop: Backdrop) {
+fun InfoFilterBar(store: AppStore) {
     val p = LocalPalette.current
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         GlassSurface(
-            backdrop = backdrop,
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(13.dp),
             tone = GlassTone.NEUTRAL,
@@ -217,7 +212,6 @@ fun InfoFilterBar(store: AppStore, backdrop: Backdrop) {
                 )
                 if (store.infoQuery.isNotEmpty()) {
                     GlassSurface(
-                        backdrop = backdrop,
                         modifier = Modifier.widthIn(min = 26.dp).height(26.dp),
                         shape = RoundedCornerShape(50),
                         tone = GlassTone.NEUTRAL,
@@ -237,7 +231,6 @@ fun InfoFilterBar(store: AppStore, backdrop: Backdrop) {
         ) {
             for (scope in AppStore.Scope.entries) {
                 FilterChip(
-                    backdrop = backdrop,
                     title = scope.title,
                     selected = store.infoScope == scope,
                     glyph = null,
@@ -245,7 +238,6 @@ fun InfoFilterBar(store: AppStore, backdrop: Backdrop) {
                 )
             }
             FilterChip(
-                backdrop = backdrop,
                 title = "隐藏已发 / 已到",
                 selected = store.infoHidePast,
                 glyph = if (store.infoHidePast) Glyph.CHECK else Glyph.CIRCLE,
@@ -257,7 +249,6 @@ fun InfoFilterBar(store: AppStore, backdrop: Backdrop) {
 
 @Composable
 fun FilterChip(
-    backdrop: Backdrop,
     title: String,
     selected: Boolean,
     glyph: Glyph?,
@@ -265,7 +256,6 @@ fun FilterChip(
 ) {
     val p = LocalPalette.current
     GlassButton(
-        backdrop = backdrop,
         onClick = onClick,
         tone = if (selected) GlassTone.SELECTED else GlassTone.NEUTRAL
     ) {

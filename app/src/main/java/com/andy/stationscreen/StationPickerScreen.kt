@@ -42,9 +42,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 import kotlinx.coroutines.delay
 
 /// 全国车站搜索选择器：支持站名、拼音、缩写、电报码与车站 id。
@@ -55,7 +52,6 @@ fun StationPickerScreen(store: AppStore) {
     var query by remember { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    val backdrop = rememberLayerBackdrop()
 
     LaunchedEffect(Unit) {
         delay(150)
@@ -65,7 +61,6 @@ fun StationPickerScreen(store: AppStore) {
     Box(
         Modifier
             .fillMaxSize()
-            .layerBackdrop(backdrop)
             .background(p.background)
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
@@ -79,7 +74,6 @@ fun StationPickerScreen(store: AppStore) {
                     modifier = Modifier.weight(1f)
                 )
                 GlassButton(
-                    backdrop = backdrop,
                     onClick = { store.showPicker = false },
                     tone = GlassTone.SELECTED
                 ) {
@@ -92,7 +86,6 @@ fun StationPickerScreen(store: AppStore) {
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 GlassSurface(
-                    backdrop = backdrop,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(13.dp),
                     tone = GlassTone.NEUTRAL,
@@ -128,7 +121,6 @@ fun StationPickerScreen(store: AppStore) {
                         )
                         if (query.isNotEmpty()) {
                             GlassSurface(
-                                backdrop = backdrop,
                                 modifier = Modifier.size(26.dp),
                                 shape = RoundedCornerShape(50),
                                 tone = GlassTone.NEUTRAL,
@@ -148,9 +140,9 @@ fun StationPickerScreen(store: AppStore) {
 
             val trimmed = query.trim()
             if (trimmed.isEmpty()) {
-                QuickArea(store, backdrop)
+                QuickArea(store)
             } else {
-                ResultsArea(store, backdrop, store.searchStations(trimmed))
+                ResultsArea(store, store.searchStations(trimmed))
             }
         }
     }
@@ -169,7 +161,7 @@ private fun directorySummary(store: AppStore): String {
 }
 
 @Composable
-private fun QuickArea(store: AppStore, backdrop: Backdrop) {
+private fun QuickArea(store: AppStore) {
     val p = LocalPalette.current
     Column(
         modifier = Modifier
@@ -180,7 +172,7 @@ private fun QuickArea(store: AppStore, backdrop: Backdrop) {
     ) {
         SectionTitle("快捷车站")
         for (station in store.quickStations) {
-            StationRow(store, station, backdrop)
+            StationRow(store, station)
         }
         BasicText(
             "输入站名、拼音、缩写（如 bjb）、电报码（如 VNP）或车站 id，搜索全国 ${store.directory.count} 站。列表最多显示 ${AppStore.STATION_SEARCH_LIMIT} 条结果。",
@@ -191,7 +183,7 @@ private fun QuickArea(store: AppStore, backdrop: Backdrop) {
 }
 
 @Composable
-private fun ResultsArea(store: AppStore, backdrop: Backdrop, results: List<Station>) {
+private fun ResultsArea(store: AppStore, results: List<Station>) {
     val p = LocalPalette.current
     if (results.isEmpty()) {
         Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
@@ -211,18 +203,17 @@ private fun ResultsArea(store: AppStore, backdrop: Backdrop, results: List<Stati
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(results) { station ->
-                StationRow(store, station, backdrop)
+                StationRow(store, station)
             }
         }
     }
 }
 
 @Composable
-private fun StationRow(store: AppStore, station: Station, backdrop: Backdrop) {
+private fun StationRow(store: AppStore, station: Station) {
     val p = LocalPalette.current
     val current = station.id == store.selectedStationId
     GlassSurface(
-        backdrop = backdrop,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         tone = if (current) GlassTone.SELECTED else GlassTone.NEUTRAL,

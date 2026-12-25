@@ -13,11 +13,19 @@
 
 ## 液态玻璃（Backdrop 2.0.2）
 
-- 页面滚动内容通过 `rememberLayerBackdrop()` / `Modifier.layerBackdrop(backdrop)` 捕获为背景层。
-- 底部悬浮导航栏、车站切换 / 筛选胶囊、设置 / 刷新 / 关闭等按钮通过 `Modifier.drawBackdrop` 绘制：`vibrancy()` + `blur()` + `lens()`（AGSL 折射）+ `Highlight` 高光 + `Shadow` 投影，并按压缩放（弹性按压）。
-- **Android 13+（API 33）**：真实 AGSL 折射、高光、轻度模糊与按压缩放。
-- **Android 8–12（API 26–32）**：自动降级为半透明磨砂底 + 白→暖金渐变描边，不崩溃。
+- 页面滚动内容通过 `rememberLayerBackdrop()` / `Modifier.layerBackdrop(backdrop)` 捕获为背景层；**记录层内部不得有任何 `drawBackdrop` 采样**（会采样正在录制的自身图层 → RenderThread SIGSEGV，v1.0.0 冷启动闪退根因）。
+- **只有记录层之外的兄弟节点**（底部悬浮导航栏，`LiquidGlassSurface` / `LiquidGlassButton`）通过 `Modifier.drawBackdrop` 绘制：`vibrancy()` + `blur()` + `lens()`（AGSL 折射）+ `Highlight` 高光 + `Shadow` 投影，并按压缩放（弹性按压）。
+- 其余所有按钮 / 胶囊 / 搜索框（`GlassSurface` / `GlassButton`）一律使用不采样的磨砂材质：半透明磨砂底 + 白→暖金渐变描边 + 弹性按压。
+- **Android 13+（API 33）**：底部导航栏启用真实 AGSL 折射、高光、轻度模糊。
+- **Android 8–12（API 26–32）**：全部自动降级为磨砂外观，且不挂载 `layerBackdrop`。
 - 适配 edge-to-edge 状态栏 / 导航栏安全区；页面底部留出 `112dp + 导航栏高度`，末行车次不会被悬浮栏挡住。
+
+## 崩溃安全网（v1.0.1 新增）
+
+- `StationScreenApplication` 安装 `Thread.setDefaultUncaughtExceptionHandler`，把未捕获异常完整堆栈（时间、线程、机型 / Android 版本、堆栈）同步写入 `SharedPreferences`。
+- Android 11+ 启动时额外读取 `ActivityManager.getHistoricalProcessExitReasons()`，可获取 RenderThread 原生崩溃（SIGSEGV）、ANR 等系统保存的退出原因与堆栈。
+- 下次冷启动若发现上次崩溃：在 `MainActivity.onCreate()` 里、`setContent` **之前**用系统原生 `AlertDialog` 显示「上次崩溃日志（可复制）」（`TextView` 可选中 + `ScrollView` + 「复制日志」按钮），即使本次 Compose 首帧仍崩也能看到堆栈；同时不播片头，本次启动进入安全模式（关闭 Backdrop 实时采样，退回磨砂材质），下次启动自动恢复正常。
+- 正常启动（无崩溃记录）不显示任何提示、不影响体验。
 
 ## 数据与权限
 
@@ -54,13 +62,15 @@ CI：`.github/workflows/build-apk.yml` 在 `ubuntu-latest` 上用 `./gradlew :ap
 
 ```
 app/src/main/java/com/andy/stationscreen/
-  MainActivity.kt        入口（edge-to-edge + Compose）
+  MainActivity.kt        入口（edge-to-edge + Compose + 原生崩溃日志对话框）
   Models.kt              宽松 JSON 解析的数据模型
   ApiClient.kt           HttpURLConnection 客户端
   BoardRules.kt          上下行 / 检票候车 / 翻页 / 北京时间规则
   AppStore.kt            状态、定时刷新、目录与搜索
   Theme.kt               深 / 浅双主题与外观模式
-  Glass.kt               Backdrop 液态玻璃表面与降级实现
+  Glass.kt               Backdrop 液态玻璃（仅底部悬浮导航栏）与磨砂材质实现
+  CrashGuard.kt          未捕获异常捕获 + ApplicationExitInfo 读取 + 安全模式
+  StationScreenApplication.kt  应用入口（安装崩溃捕获）
   Components.kt          Panel、徽标、状态胶囊、数据来源卡片、手绘图标
   Root.kt                顶栏、车站切换、底部悬浮玻璃导航栏
   StationInfoScreen.kt   01 车站信息
@@ -76,5 +86,5 @@ scripts/make_icons.py    由 artwork/appicon-1024.png 生成 launcher 图标
 
 - 仅限个人侧载，非官方数据：车次来自 12306 微信小程序「车站大屏」接口的非官方代理，不是铁路官方授权实时数据；不提供正晚点与检票口。
 - 上行 / 下行按车次号末位奇偶推断，检票 / 候车按计划开点本地推断，均仅供参考。
-- 真实 AGSL 折射仅在 Android 13+ 开启；Android 8–12 为磨砂降级外观。
+- 真实 AGSL 折射仅在 Android 13+ 开启（仅底部悬浮导航栏），其余控件与 Android 8–12 为磨砂外观。
 - 使用 debug 签名（个人侧载可直接安装）；未上架应用商店。

@@ -34,20 +34,16 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.kyant.backdrop.backdrops.layerBackdrop
-import com.kyant.backdrop.backdrops.rememberLayerBackdrop
 
 /// 设置 / 关于面板：外观（跟随系统 / 深色 / 浅色）、刷新间隔、服务器地址与免责声明。
 @Composable
 fun SettingsScreen(store: AppStore) {
     BackHandler { store.showSettings = false }
     val p = LocalPalette.current
-    val backdrop = rememberLayerBackdrop()
 
     Box(
         Modifier
             .fillMaxSize()
-            .layerBackdrop(backdrop)
             .background(p.background)
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -61,7 +57,6 @@ fun SettingsScreen(store: AppStore) {
                     modifier = Modifier.weight(1f)
                 )
                 GlassButton(
-                    backdrop = backdrop,
                     onClick = { store.showSettings = false },
                     tone = GlassTone.SELECTED
                 ) {
@@ -126,10 +121,10 @@ fun SettingsScreen(store: AppStore) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle("关于本应用")
                         InfoRow("名称", "车站信息屏")
-                        InfoRow("版本", "1.0.0 (1)")
+                        InfoRow("版本", "1.0.1 (2)")
                         InfoRow("包名", "com.andy.stationscreen")
                         InfoRow("最低系统", "Android 8.0 (API 26)")
-                        InfoRow("液态玻璃", "Backdrop 2.0.2 · Android 13+ 真实 AGSL 折射，Android 8–12 磨砂 + 暖金描边降级")
+                        InfoRow("液态玻璃", "Backdrop 2.0.2 · 底部导航栏在 Android 13+ 使用真实 AGSL 折射；其余控件与 Android 8–12 使用磨砂 + 暖金描边")
                     }
                 }
 

@@ -26,14 +26,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.kyant.backdrop.Backdrop
 import java.util.Locale
 import kotlin.math.max
 
 /// 02 车站大屏：上行 / 下行 分列（平板 / 横屏并排，手机竖屏分段切换），
 /// 1 小时内检票 / 候车优先，余位用「后续」补足，每页 14 条、20 秒自动翻页。
 @Composable
-fun ShowBoardScreen(store: AppStore, backdrop: Backdrop) {
+fun ShowBoardScreen(store: AppStore) {
     val p = LocalPalette.current
     val slot = store.currentSlot
     val payload = slot.payload
@@ -48,23 +47,21 @@ fun ShowBoardScreen(store: AppStore, backdrop: Backdrop) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Column {
-            AppTopBar(store, backdrop)
+            AppTopBar(store)
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
         }
         BoardHeadCard(store)
-        SourceCard(store, slot, backdrop)
+        SourceCard(store, slot)
 
         if (payload != null) {
-            BoardBody(store, payload, backdrop)
+            BoardBody(store, payload)
         } else if (slot.loading) {
             InfoMessageCard(
-                backdrop = backdrop,
                 title = "正在读取当天全部车次…",
                 detail = "随后按北京时间筛选未来 1 小时，并用当天后续车次补足当前页。"
             )
         } else {
             InfoMessageCard(
-                backdrop = backdrop,
                 title = "车次数据暂时不可用",
                 detail = if (slot.error.isEmpty()) "将自动重试，也可点击「立即刷新」。"
                 else "${slot.error}。将自动重试，也可点击「立即刷新」。",
@@ -82,11 +79,10 @@ fun ShowBoardScreen(store: AppStore, backdrop: Backdrop) {
 }
 
 @Composable
-private fun BoardBody(store: AppStore, payload: TrainsResponse, backdrop: Backdrop) {
+private fun BoardBody(store: AppStore, payload: TrainsResponse) {
     val today = BoardRules.bjDateKey(store.nowMs)
     if (payload.date.isNotEmpty() && payload.date != today) {
         InfoMessageCard(
-            backdrop = backdrop,
             title = "接口返回的不是北京时间当天车次",
             detail = "无法套用“未来 1 小时”口径，请稍后刷新。"
         )
@@ -107,7 +103,7 @@ private fun BoardBody(store: AppStore, payload: TrainsResponse, backdrop: Backdr
             }
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                DirectionSwitch(store, backdrop)
+                DirectionSwitch(store)
                 if (store.boardSide == BoardRules.Direction.UP) {
                     DirectionPanel(BoardRules.Direction.UP, model.up, elapsedMs)
                 } else {
@@ -167,21 +163,20 @@ private fun BoardHeadCard(store: AppStore) {
 }
 
 @Composable
-private fun DirectionSwitch(store: AppStore, backdrop: Backdrop) {
+private fun DirectionSwitch(store: AppStore) {
     val p = LocalPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        DirectionButton(store, backdrop, BoardRules.Direction.UP, "上行", "UP", Modifier.weight(1f))
-        DirectionButton(store, backdrop, BoardRules.Direction.DOWN, "下行", "DOWN", Modifier.weight(1f))
+        DirectionButton(store, BoardRules.Direction.UP, "上行", "UP", Modifier.weight(1f))
+        DirectionButton(store, BoardRules.Direction.DOWN, "下行", "DOWN", Modifier.weight(1f))
     }
 }
 
 @Composable
 private fun DirectionButton(
     store: AppStore,
-    backdrop: Backdrop,
     side: BoardRules.Direction,
     title: String,
     sub: String,
@@ -191,7 +186,6 @@ private fun DirectionButton(
     val active = store.boardSide == side
     val color = if (active) p.goldSoft else p.textSecondary
     GlassButton(
-        backdrop = backdrop,
         onClick = { store.boardSide = side },
         modifier = modifier,
         tone = if (active) GlassTone.PRIMARY else GlassTone.NEUTRAL,
