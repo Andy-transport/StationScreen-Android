@@ -52,7 +52,7 @@ fun StationInfoScreen(store: AppStore) {
     ) {
         item(key = "header") {
             Column {
-                AppTopBar(store)
+                AppTopBar(store, AppStore.Mode.INFO)
                 Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
             }
         }

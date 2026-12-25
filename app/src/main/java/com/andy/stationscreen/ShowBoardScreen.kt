@@ -47,7 +47,7 @@ fun ShowBoardScreen(store: AppStore) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Column {
-            AppTopBar(store)
+            AppTopBar(store, AppStore.Mode.BOARD)
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
         }
         BoardHeadCard(store)

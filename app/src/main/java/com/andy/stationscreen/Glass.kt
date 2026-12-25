@@ -1,6 +1,7 @@
 package com.andy.stationscreen
 
 import android.os.Build
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
@@ -17,17 +18,20 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kyant.backdrop.Backdrop
@@ -36,6 +40,7 @@ import com.kyant.backdrop.effects.blur
 import com.kyant.backdrop.effects.lens
 import com.kyant.backdrop.effects.vibrancy
 import com.kyant.backdrop.highlight.Highlight
+import com.kyant.backdrop.highlight.HighlightStyle
 import com.kyant.backdrop.shadow.Shadow
 
 /// 自适应液态玻璃色调（深色暖金 / 浅色铜金）。
@@ -59,15 +64,52 @@ fun isLiquidGlassSupported(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_C
 /// - 上次运行发生过未捕获崩溃（[CrashGuard.safeMode]）时自动关闭，退回磨砂材质，优先保证能启动。
 fun canSampleBackdrop(): Boolean = isLiquidGlassSupported() && !CrashGuard.safeMode
 
+/// 安全正值：把 dp 值换算成 px 并夹在 [minDp, maxDp]，任何 NaN / Infinity 都回退到 fallbackDp。
+/// 用于 AGSL `lens()` 折射高度 / 幅度，避免把 NaN 传入 shader。
+internal fun safeDpPx(
+    dp: Float,
+    density: Density,
+    fallbackDp: Float = dp,
+    minDp: Float = 0.5f,
+    maxDp: Float = 48f
+): Float {
+    val minPx = with(density) { minDp.dp.toPx() }
+    val maxPx = with(density) { maxDp.dp.toPx() }
+    val raw = with(density) { dp.dp.toPx() }
+    if (raw.isFinite()) return raw.coerceIn(minPx, maxPx)
+    val fallback = with(density) { fallbackDp.dp.toPx() }
+    return if (fallback.isFinite()) fallback.coerceIn(minPx, maxPx) else minPx
+}
+
+/// 把任意浮点进度清洗成 0..1，NaN / Infinity 记 0。
+internal fun sanitizeProgress(value: Float): Float =
+    if (value.isFinite()) value.coerceIn(0f, 1f) else 0f
+
+/// 合并内部按压缩放进度与外部传入的按压/拖动进度（取较大者），清洗到 0..1。
+private fun combinedPress(interactionProgress: Float, boost: Float): Float =
+    maxOf(sanitizeProgress(interactionProgress), sanitizeProgress(boost))
+
+/// 弹性按压缩放（按下略缩、松手带回弹）。
 @Composable
 fun rememberPressScale(interactionSource: MutableInteractionSource, pressedScale: Float = 0.96f): Float {
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) pressedScale else 1f,
-        animationSpec = spring(dampingRatio = 0.55f, stiffness = 650f),
+        animationSpec = spring(dampingRatio = 0.55f, stiffness = 520f),
         label = "glassPressScale"
     )
     return scale
+}
+
+/// 按压进度 0..1（弹簧动画），返回 State 以便只在绘制阶段读取、不触发逐帧重组。
+@Composable
+private fun rememberPressProgress(interactionSource: MutableInteractionSource): State<Float> {
+    val pressed by interactionSource.collectIsPressedAsState()
+    return animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 480f),
+        label = "glassPressProgress"
+    )
 }
 
 /**
@@ -92,6 +134,12 @@ fun GlassSurface(
         onClick = onClick,
         role = role,
         contentPadding = contentPadding,
+        pressScale = 0.96f,
+        boost = { 0f },
+        highlightAngleOffset = { 0f },
+        lensHeight = 14.dp,
+        lensAmount = 20.dp,
+        blurRadius = 6.dp,
         content = content
     )
 }
@@ -99,8 +147,12 @@ fun GlassSurface(
 /**
  * 液态玻璃表面（仅用于记录层**之外**的悬浮控件，例如底部悬浮导航栏）：
  * - Android 13+ 且未处于安全模式：通过 `drawBackdrop` 采样兄弟层 `layerBackdrop`，
- *   叠加 vibrancy + blur + lens 折射 + 高光 + 投影。
+ *   叠加 vibrancy + blur + lens 折射 + 高光 + 投影；按压/拖动时折射、模糊与高光随进度平滑增强。
  * - 其他情况：自动降级为磨砂材质。
+ *
+ * @param boost 外部按压/拖动进度（0..1，如底栏拖动进度），与内部按压缩放进度取较大者驱动折射/高光。
+ * @param highlightAngleOffset 高光角度偏移（度），随移动速度/方向变化。
+ * @param lensHeight / lensAmount / blurRadius 基础折射高度、折射幅度与模糊半径（会随 boost 增强并夹在安全正值内）。
  *
  * ⚠️ 严禁把任何使用 `drawBackdrop` 的节点放进它采样的 `Modifier.layerBackdrop(backdrop)` 子树里：
  * 记录层会采样正在录制的自身图层，形成循环引用并在 RenderThread 触发 SIGSEGV native 崩溃
@@ -115,6 +167,12 @@ fun LiquidGlassSurface(
     onClick: (() -> Unit)? = null,
     role: Role = Role.Button,
     contentPadding: PaddingValues = PaddingValues(0.dp),
+    pressScale: Float = 0.96f,
+    boost: () -> Float = { 0f },
+    highlightAngleOffset: () -> Float = { 0f },
+    lensHeight: Dp = 14.dp,
+    lensAmount: Dp = 20.dp,
+    blurRadius: Dp = 6.dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     GlassSurfaceImpl(
@@ -125,6 +183,12 @@ fun LiquidGlassSurface(
         onClick = onClick,
         role = role,
         contentPadding = contentPadding,
+        pressScale = pressScale,
+        boost = boost,
+        highlightAngleOffset = highlightAngleOffset,
+        lensHeight = lensHeight,
+        lensAmount = lensAmount,
+        blurRadius = blurRadius,
         content = content
     )
 }
@@ -138,12 +202,18 @@ private fun GlassSurfaceImpl(
     onClick: (() -> Unit)?,
     role: Role,
     contentPadding: PaddingValues,
+    pressScale: Float,
+    boost: () -> Float,
+    highlightAngleOffset: () -> Float,
+    lensHeight: Dp,
+    lensAmount: Dp,
+    blurRadius: Dp,
     content: @Composable BoxScope.() -> Unit
 ) {
     val palette = LocalPalette.current
     val interactionSource = remember { MutableInteractionSource() }
-    val pressed by interactionSource.collectIsPressedAsState()
-    val scale = rememberPressScale(interactionSource)
+    val scale = rememberPressScale(interactionSource, pressScale)
+    val pressProgress = rememberPressProgress(interactionSource)
     val clickableModifier = if (onClick != null) {
         Modifier.clickable(
             interactionSource = interactionSource,
@@ -154,39 +224,79 @@ private fun GlassSurfaceImpl(
     } else {
         Modifier
     }
+
+    // 色调 / 描边 / 表面颜色平滑过渡（切换选中态或深浅主题时不生硬跳变）。
+    val dark = palette.isDark
+    val colorSpec = spring<Color>(dampingRatio = 0.82f, stiffness = 300f)
+    val surfaceColor by animateColorAsState(
+        targetValue = palette.glassSurface,
+        animationSpec = colorSpec,
+        label = "glassSurfaceColor"
+    )
+    val tintColor by animateColorAsState(
+        targetValue = palette.gold.copy(alpha = if (dark) tone.tintOpacity * 0.62f else tone.tintOpacity * 0.50f),
+        animationSpec = colorSpec,
+        label = "glassTintColor"
+    )
+    val fallbackColor by animateColorAsState(
+        targetValue = if (tone.tintOpacity > 0f) {
+            lerp(palette.fallbackGlass, palette.gold.copy(alpha = 0.45f), tone.tintOpacity * 0.55f)
+        } else {
+            palette.fallbackGlass
+        },
+        animationSpec = colorSpec,
+        label = "glassFallbackColor"
+    )
+    val borderTop by animateColorAsState(
+        targetValue = Color.White.copy(alpha = if (dark) 0.30f else 0.85f),
+        animationSpec = colorSpec,
+        label = "glassBorderTop"
+    )
+    val borderGold by animateColorAsState(
+        targetValue = palette.gold.copy(alpha = if (tone == GlassTone.NEUTRAL) 0.50f else 0.82f),
+        animationSpec = colorSpec,
+        label = "glassBorderGold"
+    )
+
     val base = modifier.graphicsLayer {
         scaleX = scale
         scaleY = scale
     }
 
     if (backdrop != null && canSampleBackdrop()) {
-        val surfaceColor = palette.glassSurface
-        val gold = palette.gold
-        val dark = palette.isDark
+        val baseLensHeight = lensHeight.value
+        val baseLensAmount = lensAmount.value
+        val baseBlur = blurRadius.value
         Box(
             base
                 .drawBackdrop(
                     backdrop = backdrop,
                     shape = { shape },
                     effects = {
+                        // 在绘制阶段读取进度，按压/拖动时逐帧平滑插值折射与模糊（不触发重组）。
+                        val progress = combinedPress(pressProgress.value, boost())
+                        val blurPx = safeDpPx(baseBlur * (1f + 0.35f * progress), this, fallbackDp = baseBlur, maxDp = 32f)
+                        val lensHPx = safeDpPx(baseLensHeight * (1f + 0.40f * progress), this, fallbackDp = baseLensHeight, maxDp = 40f)
+                        val lensAPx = safeDpPx(baseLensAmount * (1f + 0.50f * progress), this, fallbackDp = baseLensAmount, maxDp = 48f)
                         vibrancy()
-                        blur(6.dp.toPx())
-                        lens(14.dp.toPx(), 20.dp.toPx())
+                        blur(blurPx)
+                        lens(lensHPx, lensAPx)
                     },
-                    highlight = { Highlight.Default.copy(alpha = if (pressed) 0.90f else 0.55f) },
+                    highlight = {
+                        val progress = combinedPress(pressProgress.value, boost())
+                        val angle = (45f + highlightAngleOffset()).let { if (it.isFinite()) it.coerceIn(0f, 360f) else 45f }
+                        Highlight.Default.copy(
+                            alpha = (0.55f + 0.35f * progress).coerceIn(0f, 1f),
+                            style = HighlightStyle.Default(angle = angle, falloff = 1f)
+                        )
+                    },
                     shadow = { Shadow(radius = 12.dp, alpha = if (dark) 0.45f else 0.16f) },
                     onDrawSurface = {
+                        val progress = combinedPress(pressProgress.value, boost())
                         drawRect(surfaceColor)
-                        if (tone.tintOpacity > 0f) {
-                            drawRect(
-                                gold.copy(
-                                    alpha = if (dark) tone.tintOpacity * 0.62f else tone.tintOpacity * 0.50f
-                                )
-                            )
-                        }
-                        if (pressed) {
-                            drawRect(Color.White.copy(alpha = if (dark) 0.08f else 0.22f))
-                        }
+                        if (tintColor.alpha > 0.001f) drawRect(tintColor)
+                        val overlay = (if (dark) 0.08f else 0.22f) * progress
+                        if (overlay > 0.001f) drawRect(Color.White.copy(alpha = overlay))
                     }
                 )
                 .then(clickableModifier)
@@ -194,21 +304,16 @@ private fun GlassSurfaceImpl(
             content = content
         )
     } else {
-        val borderBrush = Brush.linearGradient(
-            colors = listOf(
-                Color.White.copy(alpha = if (palette.isDark) 0.30f else 0.85f),
-                palette.gold.copy(alpha = if (tone == GlassTone.NEUTRAL) 0.50f else 0.82f)
-            )
-        )
-        val surface = if (tone.tintOpacity > 0f) {
-            lerp(palette.fallbackGlass, palette.gold.copy(alpha = 0.45f), tone.tintOpacity * 0.55f)
-        } else {
-            palette.fallbackGlass
-        }
+        val borderBrush = Brush.linearGradient(colors = listOf(borderTop, borderGold))
         Box(
             base
                 .clip(shape)
-                .background(surface, shape)
+                .background(fallbackColor, shape)
+                .drawBehind {
+                    val progress = combinedPress(pressProgress.value, boost())
+                    val overlay = (if (dark) 0.07f else 0.20f) * progress
+                    if (overlay > 0.001f) drawRect(Color.White.copy(alpha = overlay))
+                }
                 .border(1.2.dp, borderBrush, shape)
                 .then(clickableModifier)
                 .padding(contentPadding),

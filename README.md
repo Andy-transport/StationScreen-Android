@@ -20,6 +20,18 @@
 - **Android 8–12（API 26–32）**：全部自动降级为磨砂外观，且不挂载 `layerBackdrop`。
 - 适配 edge-to-edge 状态栏 / 导航栏安全区；页面底部留出 `112dp + 导航栏高度`，末行车次不会被悬浮栏挡住。
 
+## 动效升级（v1.0.2）
+
+- **底部悬浮玻璃导航栏（`Root.kt` / `BottomGlassNav`）**：
+  - 选中态由独立的「液态玻璃胶囊指示器」（`NavIndicator`）绘制，点击 tab 时用低阻尼弹簧（`dampingRatio = 0.72, stiffness = 380`）连续滑向目标，不再硬切。
+  - 指示器带速度驱动的果冻形变：移动越快，水平略拉长（最多约 +14%）、垂直略压扁（最多约 −6%）；松手时把手势末速度交给弹簧延续形变。
+  - 支持在底栏上水平拖动：指示器跟手移动（夹在 0..1 索引内），松手按「位置 + 速度投影」吸附到最近 tab 并切换页面。
+  - 动态折射与高光：按压 / 拖动 / 切换途中，底栏与指示器的 `lens()` 折射高度 / 幅度、模糊半径、`Highlight` 高光角度与透明度、缩放、`Shadow` / `InnerShadow` 均随进度平滑插值（绘制阶段读取进度，不逐帧重组）；指示器开启 `chromaticAberration` 色散。所有折射参数经 `safeDpPx` 夹在安全正值范围，杜绝 NaN / 负数。
+  - 指示器与底栏容器同样只采样内容记录层这同一个**兄弟层** `backdrop`（位于内容 `layerBackdrop` 记录层子树之外）；内容层子树内仍然没有任何 `drawBackdrop`，不会形成记录层自采样循环。
+- **页面切换**：`车站信息 ↔ 车站大屏` 使用 `AnimatedContent` 交叉淡入淡出 + 与底栏指示器滑动方向一致的轻微水平位移（约 1/9 屏宽）与缩放（0.975 → 1.0），滑入用弹簧、退出用 `tween` 淡出；过期页面显式携带自己的 `mode` 标题，切换期间标题不会串。
+- **磨砂按钮 / 筛选胶囊（`GlassSurface` / `GlassButton`）**：弹性按压缩放（`spring(dampingRatio = 0.55, stiffness = 520)`）、按压高光进度、底色 / 金色染色 / 渐变描边用 `animateColorAsState` + 弹簧平滑过渡，切换选中态不再生硬跳变。
+- **层叠红线不变**：`drawBackdrop` 仍只出现在底部悬浮导航栏及其指示器（记录层之外的兄弟节点），`CrashGuard` 安全模式、API 26–32 磨砂降级、深浅主题、`network_security_config` 与零 WebView 约束全部保留。
+
 ## 崩溃安全网（v1.0.1 新增）
 
 - `StationScreenApplication` 安装 `Thread.setDefaultUncaughtExceptionHandler`，把未捕获异常完整堆栈（时间、线程、机型 / Android 版本、堆栈）同步写入 `SharedPreferences`。
