@@ -92,7 +92,7 @@ fun Panel(
 
 // MARK: - 图标（Canvas 手绘，无第三方图标库）
 
-enum class Glyph { SEARCH, GEAR, REFRESH, CLOSE, CHECK, LIST, SPLIT, ARROW_RIGHT, ARROW_UP_RIGHT, WARNING, HOURGLASS, CIRCLE }
+enum class Glyph { SEARCH, GEAR, REFRESH, CLOSE, CHECK, LIST, SPLIT, CLOCK, PIN, ARROW_RIGHT, ARROW_UP_RIGHT, WARNING, HOURGLASS, CIRCLE }
 
 @Composable
 fun GlyphIcon(
@@ -163,6 +163,21 @@ fun GlyphIcon(
                     style = stroke
                 )
                 drawLine(tint, p(0.5f, 0.2f), p(0.5f, 0.8f), sw, StrokeCap.Round)
+            }
+            Glyph.CLOCK -> {
+                drawCircle(tint, radius = w * 0.34f, center = p(0.5f, 0.5f), style = stroke)
+                drawLine(tint, p(0.5f, 0.5f), p(0.5f, 0.28f), sw, StrokeCap.Round)
+                drawLine(tint, p(0.5f, 0.5f), p(0.66f, 0.6f), sw, StrokeCap.Round)
+            }
+            Glyph.PIN -> {
+                val path = Path().apply {
+                    moveTo(p(0.5f, 0.88f).x, p(0.5f, 0.88f).y)
+                    cubicTo(p(0.2f, 0.6f).x, p(0.2f, 0.6f).y, p(0.22f, 0.16f).x, p(0.22f, 0.16f).y, p(0.5f, 0.16f).x, p(0.5f, 0.16f).y)
+                    cubicTo(p(0.78f, 0.16f).x, p(0.78f, 0.16f).y, p(0.8f, 0.6f).x, p(0.8f, 0.6f).y, p(0.5f, 0.88f).x, p(0.5f, 0.88f).y)
+                    close()
+                }
+                drawPath(path, tint, style = stroke)
+                drawCircle(tint, radius = w * 0.085f, center = p(0.5f, 0.4f))
             }
             Glyph.ARROW_RIGHT -> {
                 drawLine(tint, p(0.14f, 0.5f), p(0.84f, 0.5f), sw, StrokeCap.Round)

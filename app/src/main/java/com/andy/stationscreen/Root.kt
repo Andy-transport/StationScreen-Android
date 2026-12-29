@@ -140,7 +140,8 @@ fun StationScreenApp(store: AppStore) {
     }
 
     // 页面和玻璃胶囊共享同一个位置；只在完整吸附后更新业务模式（包括大屏翻页计时）。
-    val modes = remember { listOf(AppStore.Mode.INFO, AppStore.Mode.BOARD) }
+    // 四个板块共享同一个 Pager：01 信息 / 02 大屏 / 03 时刻 / 04 位置。
+    val modes = remember { AppStore.Mode.entries.toList() }
     val pager = rememberPagerState(initialPage = store.mode.ordinal) { modes.size }
     LaunchedEffect(pager) {
         snapshotFlow {
@@ -181,6 +182,8 @@ fun StationScreenApp(store: AppStore) {
                     when (modes[page]) {
                         AppStore.Mode.INFO -> StationInfoScreen(store)
                         AppStore.Mode.BOARD -> ShowBoardScreen(store)
+                        AppStore.Mode.TIMETABLE -> TimetableScreen(store)
+                        AppStore.Mode.POSITION -> PositionScreen(store)
                     }
                 }
             }
@@ -216,7 +219,12 @@ fun StationScreenApp(store: AppStore) {
 // MARK: - 顶部栏
 
 @Composable
-fun AppTopBar(store: AppStore, modeOverride: AppStore.Mode? = null) {
+fun AppTopBar(
+    store: AppStore,
+    modeOverride: AppStore.Mode? = null,
+    showStationSwitch: Boolean = true,
+    showClock: Boolean = true
+) {
     val p = LocalPalette.current
     // 页面切换动画期间旧页面仍在绘制，显式传入所属 mode，避免旧页面标题被 store.mode 瞬间改写。
     val mode = modeOverride ?: store.mode
@@ -242,11 +250,13 @@ fun AppTopBar(store: AppStore, modeOverride: AppStore.Mode? = null) {
                 BasicText(mode.title, style = textStyle(p.textPrimary, 26, FontWeight.Bold))
                 BasicText(mode.subtitle, style = textStyle(p.textSecondary, 12))
             }
-            Column(horizontalAlignment = Alignment.End) {
-                // 时钟读数下沉到独立最小 Composable：每秒走时只重组这一行，不再带动整个顶栏/列表。
-                NowDateText(store, style = textStyle(p.textSecondary, 11))
-                NowClockText(store, style = textStyle(p.gold, 22, FontWeight.SemiBold, mono = true))
-                BasicText("北京时间 · 真实走时", style = textStyle(p.textMuted, 9))
+            if (showClock) {
+                Column(horizontalAlignment = Alignment.End) {
+                    // 时钟读数下沉到独立最小 Composable：每秒走时只重组这一行，不再带动整个顶栏/列表。
+                    NowDateText(store, style = textStyle(p.textSecondary, 11))
+                    NowClockText(store, style = textStyle(p.gold, 22, FontWeight.SemiBold, mono = true))
+                    BasicText("北京时间 · 真实走时", style = textStyle(p.textMuted, 9))
+                }
             }
             GlassSurface(
                 modifier = Modifier.size(38.dp),
@@ -259,7 +269,7 @@ fun AppTopBar(store: AppStore, modeOverride: AppStore.Mode? = null) {
                 }
             }
         }
-        StationSwitchBar(store)
+        if (showStationSwitch) StationSwitchBar(store)
     }
 }
 
@@ -317,7 +327,7 @@ private fun pagerProgress(pager: PagerState): Float =
 private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val modes = remember { listOf(AppStore.Mode.INFO, AppStore.Mode.BOARD) }
+    val modes = remember { AppStore.Mode.entries.toList() }
     val press = remember { Animatable(0f) }
     var dragSession by remember { mutableStateOf<NavPagerDrag?>(null) }
     val pressSpring = remember {
@@ -339,7 +349,7 @@ private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, modifier: Mod
             .fillMaxWidth()
             .height(64.dp)
     ) {
-        val tabWidth = ((maxWidth - 8.dp) / 2).coerceAtLeast(1.dp)
+        val tabWidth = ((maxWidth - 8.dp) / modes.size).coerceAtLeast(1.dp)
         val tabWidthPx = with(density) { tabWidth.toPx() }.coerceAtLeast(1f)
         val dragState = rememberDraggableState { delta ->
             if (delta.isFinite()) dragSession?.deltas?.trySend(delta)
@@ -402,6 +412,7 @@ private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, modifier: Mod
             ) {
                 NavIndicator(
                     width = tabWidth,
+                    pageCount = modes.size,
                     progress = { pagerProgress(pager) },
                     pressProgress = { press.value },
                     modifier = Modifier.fillMaxHeight()
@@ -436,6 +447,7 @@ private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, modifier: Mod
 @Composable
 private fun NavIndicator(
     width: Dp,
+    pageCount: Int,
     progress: () -> Float,
     pressProgress: () -> Float,
     modifier: Modifier = Modifier
@@ -473,11 +485,13 @@ private fun NavIndicator(
     }
 
     // 位置直接来自 Pager；仅在图层读取连续状态，避免每帧重组。
+    val maxPos = (pageCount - 1).coerceAtLeast(1).toFloat()
     val layerBlock: GraphicsLayerScope.() -> Unit = {
-        val position = progress().let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+        val position = progress().let { if (it.isFinite()) it.coerceIn(0f, maxPos) else 0f }
         translationX = position * widthPx
         val pressed = sanitizeProgress(pressProgress())
-        val between = 4f * position * (1f - position)
+        val frac = position - kotlin.math.floor(position)
+        val between = 4f * frac * (1f - frac)
         transformOrigin = TransformOrigin(0.5f, 0.5f)
         scaleX = 1f + 0.045f * between + 0.02f * pressed
         scaleY = 1f - 0.035f * between + 0.02f * pressed
@@ -552,7 +566,12 @@ private fun RowScope.NavTab(mode: AppStore.Mode, selected: Boolean, modifier: Mo
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         GlyphIcon(
-            glyph = if (mode == AppStore.Mode.INFO) Glyph.LIST else Glyph.SPLIT,
+            glyph = when (mode) {
+                AppStore.Mode.INFO -> Glyph.LIST
+                AppStore.Mode.BOARD -> Glyph.SPLIT
+                AppStore.Mode.TIMETABLE -> Glyph.CLOCK
+                AppStore.Mode.POSITION -> Glyph.PIN
+            },
             tint = tint,
             iconSize = 20.dp
         )

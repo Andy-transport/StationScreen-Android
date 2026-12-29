@@ -121,7 +121,7 @@ fun SettingsScreen(store: AppStore) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle("关于本应用")
                         InfoRow("名称", "车站信息屏")
-                        InfoRow("版本", "1.0.4 (5)")
+                        InfoRow("版本", "1.0.5 (6)")
                         InfoRow("包名", "com.andy.stationscreen")
                         InfoRow("最低系统", "Android 8.0 (API 26)")
                         InfoRow("液态玻璃", "Backdrop 2.0.2 · 底部导航栏在 Android 13+ 使用真实 AGSL 折射；其余控件与 Android 8–12 使用磨砂 + 暖金描边")
@@ -135,6 +135,8 @@ fun SettingsScreen(store: AppStore) {
                         InfoRow("失败重试", "12 秒")
                         InfoRow("车站大屏", "每侧最多 40 条 · 每页 14 条 · 20 秒自动翻页")
                         InfoRow("检票 / 候车", "开点前 ≤15 分钟显示「检票」，>15 分钟显示「候车」（本地推断）")
+                        InfoRow("03 运行时刻 / 04 列车位置", "本地演示推演（演示时刻表 + 虚拟时钟），不联动真实车次；四个板块独立保存")
+                        InfoRow("卫星底图", "Esri World Imagery（需联网）· 站点为近似演示坐标 · 非真实定位")
                     }
                 }
 
@@ -155,7 +157,7 @@ fun SettingsScreen(store: AppStore) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle("免责声明")
                         BasicText(
-                            "仅限个人侧载 · 非官方数据。车次来自 12306 微信小程序「车站大屏」接口的非官方代理，不是铁路官方授权实时数据；不提供正晚点与检票口，接口缺失字段显示「—」。车站大屏的上行 / 下行按车次号末位奇偶推断，检票 / 候车按计划开点本地推断，均仅供参考。",
+                            "仅限个人侧载 · 非官方数据。车次来自 12306 微信小程序「车站大屏」接口的非官方代理，不是铁路官方授权实时数据；不提供正晚点与检票口，接口缺失字段显示「—」。车站大屏的上行 / 下行按车次号末位奇偶推断，检票 / 候车按计划开点本地推断，均仅供参考。\n\n“03 运行时刻 / 04 列车位置”为本地演示推演（演示时刻表 + 虚拟时钟），不代表真实列车时刻或位置，也不与大屏真实车次联动；模拟晚点只改动本板块当前副本。卫星底图仅更换背景：影像瓦片来自 Esri World Imagery，站点经纬度是近似演示坐标，连线是站点间直线示意，不代表实际铁路走向，列车标记仍是本地推演、非真实列车定位。影像署名：Tiles © Esri — Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community。",
                             style = textStyle(p.textSecondary, 12)
                         )
                     }

@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONObject
 import kotlin.math.ceil
 import kotlin.math.max
 
@@ -17,12 +18,36 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
 
     enum class Mode(val eyebrow: String, val title: String, val subtitle: String, val tabTitle: String) {
         INFO(
-            "01 / STATION LIVE", "车站信息", "非官方 12306 小程序接口代理 · 不含正晚点", "车站信息"
+            "01 / STATION LIVE", "车站信息", "非官方 12306 小程序接口代理 · 不含正晚点", "信息"
         ),
         BOARD(
-            "02 / SHOWBOARD", "车站大屏", "左列上行 · 右列下行 · 1 小时内检票 / 候车优先（本地推断）", "车站大屏"
-        )
+            "02 / SHOWBOARD", "车站大屏", "左列上行 · 右列下行 · 1 小时内检票 / 候车优先（本地推断）", "大屏"
+        ),
+        TIMETABLE(
+            "03 / TIMETABLE", "列车运行时刻", "时间—空间运行图 · 本地演示推演时刻（非真实车次）", "时刻"
+        ),
+        POSITION(
+            "04 / POSITION", "列车位置", "本地演示推演位置 · 线路示意 / 卫星底图（非真实定位）", "位置"
+        );
+
+        val isDemo: Boolean get() = this == TIMETABLE || this == POSITION
     }
+
+    /// 03 / 04 各自的独立副本：车站、线路、选中车次、晚点、虚拟时钟、缩放 / 底图模式互不联动。
+    data class DemoBoard(
+        val station: String = "fengtai",
+        val routeId: String = "fg_highspeed",
+        val selected: String = "D967",
+        val zoom: Float = 1f,
+        val delays: Map<String, Int> = emptyMap(),
+        val speed: Int = 1,
+        val running: Boolean = true,
+        val baseMs: Long = System.currentTimeMillis(),
+        val epochMs: Long = System.currentTimeMillis(),
+        val mapMode: String = "schematic"
+    )
+
+    enum class DemoKind { TIMETABLE, POSITION }
 
     enum class Scope(val title: String) {
         ALL("全部"), ORIGIN("始发"), TERMINAL("终到"), THROUGH("经停")
@@ -61,13 +86,33 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         private const val KEY_STATION = "stationscreen.station"
         private const val KEY_APPEARANCE = "stationscreen.appearance"
         private const val KEY_INTRO = "stationscreen.intro"
+        private const val KEY_DEMO_TIMETABLE = "stationscreen.demo.timetable"
+        private const val KEY_DEMO_POSITION = "stationscreen.demo.position"
         private const val PREFS = "stationscreen"
+        val SPEEDS = listOf(1, 10, 60, 300)
     }
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val api = ApiClient()
 
     var mode by mutableStateOf(Mode.INFO)
+
+    // MARK: - 03 / 04 本地演示板块（独立副本）
+    var timetable by mutableStateOf(loadDemoBoard(KEY_DEMO_TIMETABLE, DemoBoard()))
+        private set
+    var position by mutableStateOf(
+        loadDemoBoard(KEY_DEMO_POSITION, DemoBoard(mapMode = "schematic"))
+    )
+        private set
+    /// 虚拟时钟驱动出的当前时刻（毫秒），每秒由 tick 更新。
+    var timetableNowMs by mutableLongStateOf(timetable.baseMs)
+        private set
+    var positionNowMs by mutableLongStateOf(position.baseMs)
+        private set
+    /// 运行图 2× 等缩放时的横向拖动中心（分钟，内存态）。
+    var timetableCenterMin by mutableStateOf<Double?>(null)
+        private set
+
     var stations by mutableStateOf(Station.quickFallback)
     var directory by mutableStateOf(DirectoryInfo())
     var selectedStationId by mutableStateOf(
@@ -130,7 +175,182 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         nowMs = now
         val minute = now - now % 60_000L
         if (minute != nowMinuteMs) nowMinuteMs = minute
+        timetableNowMs = demoNowMs(timetable, now)
+        positionNowMs = demoNowMs(position, now)
         autoRefreshIfNeeded()
+    }
+
+    // MARK: - 03 / 04 本地演示板块：独立状态与虚拟时钟
+
+    private fun demoNowMs(board: DemoBoard, hostNow: Long): Long =
+        board.baseMs + if (board.running) (hostNow - board.epochMs) * board.speed.toLong() else 0L
+
+    fun demoBoard(kind: DemoKind): DemoBoard = if (kind == DemoKind.TIMETABLE) timetable else position
+
+    private fun loadDemoBoard(key: String, fallback: DemoBoard): DemoBoard {
+        val raw = prefs.getString(key, null) ?: return fallback
+        return try {
+            val o = JSONObject(raw)
+            val station = o.optString("station", fallback.station)
+                .takeIf { it in LocalDemo.stationOrder } ?: fallback.station
+            val routes = LocalDemo.routesFor(station)
+            val routeId = o.optString("routeId", routes.first().id)
+                .takeIf { id -> routes.any { it.id == id } } ?: routes.first().id
+            val route = LocalDemo.routeFor(station, routeId)
+            val selected = o.optString("selected", route.trains.first().id)
+                .takeIf { id -> route.trains.any { it.id == id } } ?: route.trains.first().id
+            val delays = mutableMapOf<String, Int>()
+            val dj = o.optJSONObject("delays")
+            if (dj != null) {
+                for (k in dj.keys()) {
+                    val v = dj.optInt(k, 0)
+                    if (v > 0) delays[k] = v
+                }
+            }
+            val speed = o.optInt("speed", 1).takeIf { it in SPEEDS } ?: 1
+            val baseMs = o.optLong("baseMs", System.currentTimeMillis())
+            val epochMs = o.optLong("epochMs", System.currentTimeMillis())
+            val mapMode = if (o.optString("mapMode", "schematic") == "satellite") "satellite" else "schematic"
+            val zoom = o.optDouble("zoom", 1.0).toFloat().let { z ->
+                when {
+                    z >= 1.9f -> 2f
+                    z >= 1.4f -> 1.5f
+                    else -> 1f
+                }
+            }
+            return DemoBoard(
+                station = station, routeId = routeId, selected = selected, zoom = zoom,
+                delays = delays, speed = speed, running = o.optBoolean("running", true),
+                baseMs = baseMs, epochMs = epochMs, mapMode = mapMode
+            )
+        } catch (_: Exception) {
+            fallback
+        }
+    }
+
+    private fun persistDemo(kind: DemoKind, board: DemoBoard) {
+        try {
+            val o = JSONObject()
+            o.put("station", board.station)
+            o.put("routeId", board.routeId)
+            o.put("selected", board.selected)
+            o.put("zoom", board.zoom.toDouble())
+            o.put("delays", JSONObject().also { d -> board.delays.forEach { (k, v) -> d.put(k, v) } })
+            o.put("speed", board.speed)
+            o.put("running", board.running)
+            o.put("baseMs", board.baseMs)
+            o.put("epochMs", board.epochMs)
+            o.put("mapMode", board.mapMode)
+            val key = if (kind == DemoKind.TIMETABLE) KEY_DEMO_TIMETABLE else KEY_DEMO_POSITION
+            prefs.edit().putString(key, o.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun applyDemo(kind: DemoKind, next: DemoBoard, hostNow: Long = System.currentTimeMillis()) {
+        val updated = if (next.running) next.copy(baseMs = next.baseMs, epochMs = next.epochMs) else next
+        if (kind == DemoKind.TIMETABLE) {
+            timetable = updated
+            timetableNowMs = demoNowMs(updated, hostNow)
+        } else {
+            position = updated
+            positionNowMs = demoNowMs(updated, hostNow)
+        }
+        persistDemo(kind, updated)
+    }
+
+    /// 当前虚拟时刻（不依赖每秒 tick，动作发生时即时结算）。
+    fun demoNow(kind: DemoKind): Long {
+        val host = System.currentTimeMillis()
+        return if (kind == DemoKind.TIMETABLE) demoNowMs(timetable, host) else demoNowMs(position, host)
+    }
+
+    fun toggleDemoClock(kind: DemoKind) {
+        val b = demoBoard(kind)
+        val host = System.currentTimeMillis()
+        val next = if (b.running) {
+            b.copy(baseMs = demoNowMs(b, host), running = false)
+        } else {
+            b.copy(epochMs = host, running = true)
+        }
+        applyDemo(kind, next, host)
+    }
+
+    fun setDemoSpeed(kind: DemoKind, speed: Int) {
+        val b = demoBoard(kind)
+        val host = System.currentTimeMillis()
+        val next = b.copy(baseMs = demoNowMs(b, host), speed = speed, epochMs = host)
+        applyDemo(kind, next, host)
+    }
+
+    fun jumpDemoClock(kind: DemoKind, hh: Int, mm: Int) {
+        if (hh !in 0..23 || mm !in 0..59) return
+        val b = demoBoard(kind)
+        val host = System.currentTimeMillis()
+        val nowVirtual = demoNowMs(b, host)
+        val target = LocalDemoRules.jumpToClock(nowVirtual, hh, mm)
+        val next = b.copy(baseMs = target, epochMs = host, running = true)
+        applyDemo(kind, next, host)
+    }
+
+    fun setDemoStation(kind: DemoKind, stationId: String) {
+        if (stationId !in LocalDemo.stationOrder) return
+        val b = demoBoard(kind)
+        if (b.station == stationId) return
+        val route = LocalDemo.routesFor(stationId).first()
+        val next = b.copy(
+            station = stationId, routeId = route.id,
+            selected = route.trains.first().id,
+            delays = emptyMap(), zoom = 1f
+        )
+        if (kind == DemoKind.TIMETABLE) timetableCenterMin = null
+        applyDemo(kind, next, System.currentTimeMillis())
+    }
+
+    fun setDemoRoute(kind: DemoKind, routeId: String) {
+        val b = demoBoard(kind)
+        val route = LocalDemo.routeFor(b.station, routeId)
+        if (route.id == b.routeId) return
+        val next = b.copy(routeId = route.id, selected = route.trains.first().id, delays = emptyMap())
+        if (kind == DemoKind.TIMETABLE) timetableCenterMin = null
+        applyDemo(kind, next, System.currentTimeMillis())
+    }
+
+    fun selectDemoTrain(kind: DemoKind, trainId: String) {
+        val b = demoBoard(kind)
+        if (b.selected == trainId) return
+        applyDemo(kind, b.copy(selected = trainId), System.currentTimeMillis())
+    }
+
+    fun setTimetableZoom(zoom: Float) {
+        val b = timetable
+        timetableCenterMin = null
+        applyDemo(DemoKind.TIMETABLE, b.copy(zoom = zoom), System.currentTimeMillis())
+    }
+
+    fun updateTimetableCenterMin(min: Double?) {
+        timetableCenterMin = min
+    }
+
+    fun setPositionMapMode(mode: String) {
+        val b = position
+        val normalized = if (mode == "satellite") "satellite" else "schematic"
+        if (b.mapMode == normalized) return
+        applyDemo(DemoKind.POSITION, b.copy(mapMode = normalized), System.currentTimeMillis())
+    }
+
+    fun delayDemoTrain(kind: DemoKind, trainId: String, mins: Int = 10) {
+        val b = demoBoard(kind)
+        val delays = b.delays.toMutableMap()
+        delays[trainId] = (delays[trainId] ?: 0) + mins
+        applyDemo(kind, b.copy(delays = delays, selected = trainId), System.currentTimeMillis())
+    }
+
+    fun clearDemoDelay(kind: DemoKind, trainId: String) {
+        val b = demoBoard(kind)
+        val delays = b.delays.toMutableMap()
+        delays.remove(trainId)
+        applyDemo(kind, b.copy(delays = delays, selected = trainId), System.currentTimeMillis())
     }
 
     private fun autoRefreshIfNeeded() {
