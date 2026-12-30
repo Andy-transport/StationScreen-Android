@@ -4,7 +4,7 @@
 
 ## 功能
 
-- **01 车站信息**：当天全部车次列表、搜索（车次 / 始发 / 终到 / 类型 / 站台）、筛选（全部 / 始发 / 终到 / 经停 / 隐藏已发已到）、统计条、数据来源卡片；状态按计划时刻与北京时间本地推断（已发车 / 即将发车 / 候车 / 即将到达 / 停站中 / 已到达）。
+- **01 车站信息**：当天全部车次列表、搜索（车次 / 始发 / 终到 / 类型 / 站台）、筛选（全部 / 始发 / 终到 / 经停 / 隐藏已发已到）、统计条、数据来源卡片、**车站语音播报**（自动播报开关 + 点车次试听，云端合成 WAV，原生 MediaPlayer 播放）；状态按计划时刻与北京时间本地推断（已发车 / 即将发车 / 候车 / 即将到达 / 停站中 / 已到达）。
 - **02 车站大屏**：上行 / 下行分列（宽屏并排、手机竖屏分段切换）；未来 1 小时内「检票 / 候车」优先，余位用当天「后续」车次补足；每侧最多 40 条、每页 14 条、**20 秒自动翻页**。
 - **全国车站**：从 `/api/stations` 读取全国 3,423 站，可按站名、拼音、缩写、电报码、车站 id 搜索；默认车站 `fengtai`（北京丰台），记住上次选择。
 - **冷启动片头「550W 站务推演」**：纯 Compose Canvas 绘制的深黑棕径向光晕、多层旋转雷达刻度环、暖金核心铁轨 / 信号灯徽标、金属暖金渐变 `550W`、`站务推演`、红→暖金进度条与免责声明；约 3.6 秒自动播放并淡出（点击「跳过片头 ↗」立即淡出），仅冷启动播放一次，播放期间后台同时拉取车站与车次数据；「设置」中提供「启动动画（550W 片头）」开关（默认开启）。
@@ -51,6 +51,14 @@ v1.0.2 真机实测「过渡动画生硬、卡」，v1.0.3 针对 GPU 渲染与 
 - **指示器果冻形变精简**：中间位置（两页之间）水平略拉长 +4.5% / 垂直压扁 −3.5%，按压时再放大 2%，仍只走 `graphicsLayer`，零采样。
 - **不变的红线**：底栏 `LiquidGlassSurface` 仍是唯一采样点且参数固定（`blur(6dp) + lens(10dp, 14dp)`），`layerBackdrop` 只包裹 Pager 内容层，记录层内没有任何 `drawBackdrop`；`NavIndicator` 仍是零采样胶囊。
 
+## 车站语音播报（v1.0.6）
+
+- **01 车站信息顶部卡片 `STATION VOICE / 车站语音播报`**：自动播报开关（`SharedPreferences` 持久化）、当前状态、下一次推算播报时刻 / 场景 / 车次、「停止播报」按钮与「点车次试听」提示，标注「本地推算 · 非官方」。
+- **本地时刻推算（`VoiceModel.kt`）**：逐条对照网页端 `/site/voice_model.js`——检票开点前 20 分、催促开点前 10 分、停止检票开点前 5 分、到站按终到计划到点（过路车提前 10 分作「到站预告」）；仅当天真实 payload 生效，按北京时间计算，到点后 90 秒内可追赶，同一事件按 key 去重只播一次；切换车站或离开 / 返回 01 页面会重新计时并停止当前播放。
+- **云端合成 + 原生播放（`VoiceAnnouncer.kt`）**：`POST http://39.106.52.177:4310/api/announcements/synthesize`，请求体 `{ scene, fields: { trainNo, origin, dest, platform, through } }`，读取返回的 `url`（相对路径自动拼服务器地址），用 `HttpURLConnection` 下载 WAV 到 `cacheDir` 临时文件，再交给原生 `MediaPlayer`（`AudioAttributes`：`USAGE_MEDIA` + `CONTENT_TYPE_SPEECH`）播放；不内置本地音频包。
+- **并发与停止**：每次播报递增请求序号并取消上一条协程 / 断开连接 / 释放上一条 `MediaPlayer`，下载与回调都校验序号，防止串音；播报完成 / 出错自动清理临时文件。
+- **点车次试听**：点击 01 车站信息任意车次行打开底部弹窗「{车次} 次播报试听」，列出 检票 / 到站 / 催促 / 停止检票 4 个场景及推算时刻、说明和「试听」按钮（无对应计划时刻则禁用），底部带状态、「停止播报」、「关闭」及非官方来源说明；试听不受自动播报开关限制。
+
 ## 崩溃安全网（v1.0.1 新增）
 
 - `StationScreenApplication` 安装 `Thread.setDefaultUncaughtExceptionHandler`，把未捕获异常完整堆栈（时间、线程、机型 / Android 版本、堆栈）同步写入 `SharedPreferences`。
@@ -62,6 +70,7 @@ v1.0.2 真机实测「过渡动画生硬、卡」，v1.0.3 针对 GPU 渲染与 
 
 - `GET http://39.106.52.177:4310/api/stations`
 - `GET http://39.106.52.177:4310/api/screen/trains?station=<id>`
+- `POST http://39.106.52.177:4310/api/announcements/synthesize`（请求 `{ scene, fields }`，返回 `{ ok, url, meta }`）与同一主机 `http://39.106.52.177:4310/audio/station_announcements/*.wav` 音频 GET
 - `app/src/main/res/xml/network_security_config.xml`：默认禁止明文 HTTP，**仅对 `39.106.52.177` 放行**；仅声明 `INTERNET` 权限。
 - 所有 JSON 字段宽松解析（缺失 / null / 类型漂移都不会崩溃），无演示假数据。
 
@@ -97,6 +106,9 @@ app/src/main/java/com/andy/stationscreen/
   Models.kt              宽松 JSON 解析的数据模型
   ApiClient.kt           HttpURLConnection 客户端
   BoardRules.kt          上下行 / 检票候车 / 翻页 / 北京时间规则
+  VoiceModel.kt          车站语音播报的本地时刻推算模型（对照 voice_model.js）
+  VoiceAnnouncer.kt      语音播报状态、云端合成下载与 MediaPlayer 播放
+  VoiceUi.kt             01 语音播报卡片与「次播报试听」弹窗
   AppStore.kt            状态、定时刷新、目录与搜索
   Theme.kt               深 / 浅双主题与外观模式
   Glass.kt               Backdrop 液态玻璃（仅底部悬浮导航栏）与磨砂材质实现

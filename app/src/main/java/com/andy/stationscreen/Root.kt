@@ -139,6 +139,11 @@ fun StationScreenApp(store: AppStore) {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
+    // 离开组合时释放语音播放器与临时音频文件。
+    DisposableEffect(Unit) {
+        onDispose { store.voice.dispose() }
+    }
+
     // 页面和玻璃胶囊共享同一个位置；只在完整吸附后更新业务模式（包括大屏翻页计时）。
     // 四个板块共享同一个 Pager：01 信息 / 02 大屏 / 03 时刻 / 04 位置。
     val modes = remember { AppStore.Mode.entries.toList() }
@@ -204,6 +209,9 @@ fun StationScreenApp(store: AppStore) {
             if (store.showSettings) {
                 SettingsScreen(store)
             }
+
+            // 01 车站信息：点车次打开「播报试听」底部弹窗。
+            VoiceDialogHost(store)
 
             // 片头永远在最上层，淡出后露出已在后台加载好的主界面。
             if (showIntro) {

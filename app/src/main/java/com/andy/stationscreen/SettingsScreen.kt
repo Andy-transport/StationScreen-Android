@@ -121,10 +121,24 @@ fun SettingsScreen(store: AppStore) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SectionTitle("关于本应用")
                         InfoRow("名称", "车站信息屏")
-                        InfoRow("版本", "1.0.5 (6)")
+                        InfoRow("版本", "1.0.6 (7)")
                         InfoRow("包名", "com.andy.stationscreen")
                         InfoRow("最低系统", "Android 8.0 (API 26)")
                         InfoRow("液态玻璃", "Backdrop 2.0.2 · 底部导航栏在 Android 13+ 使用真实 AGSL 折射；其余控件与 Android 8–12 使用磨砂 + 暖金描边")
+                    }
+                }
+
+                Panel {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SectionTitle("车站语音播报")
+                        InfoRow("播报时刻", "检票：开点前 20 分 · 催促：开点前 10 分 · 停止检票：开点前 5 分 · 到站：终到按计划到点，过路车提前 10 分预告（本地推算）")
+                        InfoRow("自动播报", "开关持久化保存；仅在 01 车站信息页面按北京时间触发，同一事件只播一次，到点后最多追赶 90 秒")
+                        InfoRow("试听", "点击 01 车站信息任意车次行打开「次播报试听」，可试听 检票 / 到站 / 催促 / 停止检票 4 个场景")
+                        InfoRow("音频来源", "云端 POST /api/announcements/synthesize 实时合成 WAV，Android 原生 MediaPlayer（CONTENT_TYPE_SPEECH / USAGE_MEDIA）播放，不内置音频包；支持停止 / 取消上一条，防并发串音")
+                        BasicText(
+                            "本地推算 · 非官方：播报时刻仅按计划时刻与北京时间推断，不代表实际检票、广播或正晚点；音频由用户提供的易程新版素材片段拼接，停检尾句来自旧版 RailwayBroadcast 真实录音（不 TTS、不克隆、不拼接单字）。素材缺站名 / 车型录音时对应内容不可合成。",
+                            style = textStyle(p.textSecondary, 11)
+                        )
                     }
                 }
 
@@ -147,7 +161,7 @@ fun SettingsScreen(store: AppStore) {
                             ApiClient.BASE_URL,
                             style = textStyle(p.gold, 13, FontWeight.Medium, mono = true)
                         )
-                        InfoRow("接口", "/api/screen/trains · /api/stations")
+                        InfoRow("接口", "/api/screen/trains · /api/stations · /api/announcements/synthesize")
                         InfoRow("车站目录", "${store.directory.count} 站 · ${store.directory.sourceName}")
                         InfoRow("明文 HTTP 例外", "仅对 39.106.52.177 开放 HTTP 明文")
                     }

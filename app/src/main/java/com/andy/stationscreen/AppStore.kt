@@ -95,6 +95,9 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val api = ApiClient()
 
+    /// 01 车站信息「车站语音播报」：本地推算时刻 + 云端合成 + 原生 MediaPlayer 播放。
+    val voice = VoiceAnnouncer(context, scope)
+
     var mode by mutableStateOf(Mode.INFO)
 
     // MARK: - 03 / 04 本地演示板块（独立副本）
@@ -178,6 +181,9 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         timetableNowMs = demoNowMs(timetable, now)
         positionNowMs = demoNowMs(position, now)
         autoRefreshIfNeeded()
+        if (mode == Mode.INFO) {
+            voice.onTick(currentSlot.payload, selectedStationId, now)
+        }
     }
 
     // MARK: - 03 / 04 本地演示板块：独立状态与虚拟时钟
@@ -365,8 +371,13 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
     }
 
     fun switchMode(newMode: Mode) {
+        val previous = mode
         if (newMode == Mode.BOARD && mode != Mode.BOARD) {
             pagerAnchorMs = System.currentTimeMillis()
+        }
+        if ((newMode == Mode.INFO) != (previous == Mode.INFO)) {
+            // 离开或返回 01 车站信息：停止当前播报并重新计时（对齐网页端 armedAt 行为）。
+            voice.rearm()
         }
         mode = newMode
     }
@@ -462,6 +473,7 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         prefs.edit().putString(KEY_STATION, id).apply()
         pagerAnchorMs = System.currentTimeMillis()
         showPicker = false
+        voice.rearm()
         if (refresh) {
             scope.launch { refreshTrains(force = false) }
         }

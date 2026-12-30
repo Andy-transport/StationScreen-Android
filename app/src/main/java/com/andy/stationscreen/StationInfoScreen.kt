@@ -2,7 +2,9 @@ package com.andy.stationscreen
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -34,6 +36,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -70,6 +73,7 @@ fun StationInfoScreen(store: AppStore) {
             SourceCard(store, slot)
         }
         item(key = "identity") { StationIdentityCard(store) }
+        item(key = "voice") { VoicePanelCard(store) }
 
         if (payload != null) {
             item(key = "stats") { StatsStrip(store, payload, rows.size) }
@@ -289,8 +293,19 @@ fun TrainRowView(train: Train, boardDate: String, store: AppStore) {
     val platformText = (train.platform ?: "").ifEmptyOrDash()
     val arriveText = (train.arrive ?: "").ifEmptyOrDash()
     val departText = (train.depart ?: "").ifEmptyOrDash()
+    val interaction = remember { MutableInteractionSource() }
 
-    Panel(padding = 11.dp) {
+    Panel(
+        modifier = Modifier.clickable(
+            interactionSource = interaction,
+            indication = null,
+            role = Role.Button,
+            onClick = {
+                store.voice.openDialog(train, store.currentSlot.payload, store.selectedStationId, store.nowMs)
+            }
+        ),
+        padding = 11.dp
+    ) {
         Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
