@@ -51,6 +51,17 @@ v1.0.2 真机实测「过渡动画生硬、卡」，v1.0.3 针对 GPU 渲染与 
 - **指示器果冻形变精简**：中间位置（两页之间）水平略拉长 +4.5% / 垂直压扁 −3.5%，按压时再放大 2%，仍只走 `graphicsLayer`，零采样。
 - **不变的红线**：底栏 `LiquidGlassSurface` 仍是唯一采样点且参数固定（`blur(6dp) + lens(10dp, 14dp)`），`layerBackdrop` 只包裹 Pager 内容层，记录层内没有任何 `drawBackdrop`；`NavIndicator` 仍是零采样胶囊。
 
+## 全国铁路运行图（v1.0.7）
+
+- **`03 运行时刻` 升级为全国铁路运行图**（对齐网站 `#/timetable` 最新版）：数据来自 `http://39.106.52.177:4310/site/rail_data.js`（路路通离线包，约 3.4 MB，ES Module 文本 `export const RAIL_META / RAIL_TYPE_LABELS / RAIL_LINES / RAIL_DEFAULT_LINE / RAIL_LINE_BY_NAME`）。共 **659 条线路**（高速 101 / 普速 558 / 普高共线 0），其中 **436 条可绘、223 条无可绘站序**；默认 **京沪高速线** 1318 km / 23 站 / 显示 1016 列（原表 1210 条，末尾字母为内部时刻变体已合并显示）。
+- **原生 HTTP 下载 + 本地缓存（`RailModel.kt` `RailDataRepository`）**：后台线程 `HttpURLConnection` 下载到 `filesDir/rail_data.js.tmp`，再用 `android.util.JsonReader` 流式解析（不整份建 DOM，防 OOM）并校验，最后原子替换 `filesDir/rail_data.js`；首次进入先读缓存立即显示，再后台尝试刷新；也可在 03 页点「刷新数据」手动重拉并显示下载进度。网络失败时继续用本地缓存（界面提示）；无缓存则显示错误与「重试加载」，并优雅回退到 v1.0.6 的本地演示运行图（`LegacyDemoTimetableBody` / `LocalDemo`）。
+- **线路选择弹层**：类别 `全部 / 高速 / 普速 / 可绘`（显示数量）+ 搜索框（同时匹配线名与站名，跨类别搜索），每行显示类型、里程、站数、可绘车次数（原表条数）；选中即切换线路并重置选中车次 / 晚点 / 缩放。
+- **虚拟时钟（03 独立）**：`1× / 10× / 60× / 300×` 倍速、暂停 / 继续、`HH:mm` 跳转；全新安装从当天 08:10:00 起跑（与网站一致）；不关联 01/02/04。
+- **高性能运行图 `Canvas`（纯 Compose Canvas，零 WebView）**：暗色画布，横轴底部站序、右侧纵轴时间向下（`24:00+` 连续小时跨零点）；坐标公式与网页一致（桌面 1120×566 / 窄屏 430×620 逻辑坐标等比缩放）；1000+ 列车按 `displayTrainNo` 合并变体后，非选中车次合并为**单条 Path 一次绘制**，选中车次单独加粗高亮并最后绘制；站名按可视范围自动抽稀、时刻刻度步长随缩放自适应。
+- **交互**：拖动平移、双指缩放（锚点中点）、`＋ / －` ×1.5、`全景`、`跟随` 开关、缩放百分比；当前时刻横虚线 + 「现在 HH:mm」+ 在途圆点（按时刻表相邻站线性插值站序）；已通过区段顶部遮罩。点击运行线或在途点选中列车，底部「已选列车」面板显示车次、类型·方向·线名、始发→终到、状态 pill、始发/终到/停站数/当前推算、`模拟晚点 +10 分` / `恢复正点`（显示「推演晚点 +N 分」）、停站明细（到开时刻，≥24:00 显示「次日 HH:mm」）；原表带变体后缀的车次会注明原表车次名。
+- **数据口径脚注**：说明 659 条线路（高速 101 / 普速 558 / 普高共线 0）、436 可绘 / 223 无可绘站序，纵轴 24:00 后为跨零点次日，状态与晚点均为本地推算、非实时。
+- **红线保持**：仍为纯原生 Kotlin + Compose + Canvas，无任何 WebView；未改动 `Glass.kt` / `CrashGuard.kt` / `network_security_config.xml` / `VoiceAnnouncer.kt` / `VoiceModel.kt` / `VoiceUi.kt` / 01/02/04 页面与 Backdrop 2.0.2 单层结构；`HorizontalPager` 4 Tab 保持不变；01 车站语音播报（v1.0.6）完整保留。
+
 ## 车站语音播报（v1.0.6）
 
 - **01 车站信息顶部卡片 `STATION VOICE / 车站语音播报`**：自动播报开关（`SharedPreferences` 持久化）、当前状态、下一次推算播报时刻 / 场景 / 车次、「停止播报」按钮与「点车次试听」提示，标注「本地推算 · 非官方」。
@@ -119,6 +130,10 @@ app/src/main/java/com/andy/stationscreen/
   StationInfoScreen.kt   01 车站信息
   ShowBoardScreen.kt     02 车站大屏
   StationPickerScreen.kt 全国车站搜索
+  TimetableScreen.kt     03 运行时刻入口（全国运行图 / 加载失败时回退本地演示）
+  RailModel.kt           全国铁路运行图模型、流式解析、下载缓存与几何/状态规则
+  RailTimetableScreen.kt 03 全国铁路运行图（Canvas 绘制、手势、线路选择弹层、已选列车面板）
+  LegacyTimetable.kt     03 本地演示回退（v1.0.6 原 DemoRoute 推演，仅离线兜底）
   SettingsScreen.kt      设置与关于
   IntroScreen.kt         冷启动 550W 站务推演片头（Canvas 雷达 + 渐变标题 + 进度条）
 app/src/main/res/xml/network_security_config.xml

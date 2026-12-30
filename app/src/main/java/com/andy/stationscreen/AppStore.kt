@@ -1,6 +1,8 @@
 package com.andy.stationscreen
 
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
@@ -24,7 +26,7 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
             "02 / SHOWBOARD", "车站大屏", "左列上行 · 右列下行 · 1 小时内检票 / 候车优先（本地推断）", "大屏"
         ),
         TIMETABLE(
-            "03 / TIMETABLE", "列车运行时刻", "时间—空间运行图 · 本地演示推演时刻（非真实车次）", "时刻"
+            "03 / TIMETABLE", "列车运行时刻", "全国铁路运行图 · 路路通离线包（非官方、非实时）· 虚拟推演时钟", "时刻"
         ),
         POSITION(
             "04 / POSITION", "列车位置", "本地演示推演位置 · 线路示意 / 卫星底图（非真实定位）", "位置"
@@ -32,6 +34,13 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
 
         val isDemo: Boolean get() = this == TIMETABLE || this == POSITION
     }
+
+    /// 03 全国铁路运行图的独立存档（线名 / 选中车次 / 晚点；缩放与跟随另存于 KEY_RAIL_VIEW）。
+    data class RailBoard(
+        val line: String = "",
+        val selected: String = "",
+        val delays: Map<String, Int> = emptyMap()
+    )
 
     /// 03 / 04 各自的独立副本：车站、线路、选中车次、晚点、虚拟时钟、缩放 / 底图模式互不联动。
     data class DemoBoard(
@@ -88,12 +97,28 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         private const val KEY_INTRO = "stationscreen.intro"
         private const val KEY_DEMO_TIMETABLE = "stationscreen.demo.timetable"
         private const val KEY_DEMO_POSITION = "stationscreen.demo.position"
+        private const val KEY_RAIL_BOARD = "stationscreen.rail.board"
+        private const val KEY_RAIL_VIEW = "stationscreen.rail.view"
         private const val PREFS = "stationscreen"
         val SPEEDS = listOf(1, 10, 60, 300)
     }
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val api = ApiClient()
+    private val railRepo by lazy { RailDataRepository(context.applicationContext) }
+    private val railViewHandler = Handler(Looper.getMainLooper())
+    private var railViewZoom = 1f
+    private var railViewFollow = true
+    private var railViewLoaded = false
+    private val railViewSaveRunnable = Runnable {
+        try {
+            prefs.edit().putString(
+                KEY_RAIL_VIEW,
+                JSONObject().put("zoom", railViewZoom.toDouble()).put("follow", railViewFollow).toString()
+            ).apply()
+        } catch (_: Exception) {
+        }
+    }
 
     /// 01 车站信息「车站语音播报」：本地推算时刻 + 云端合成 + 原生 MediaPlayer 播放。
     val voice = VoiceAnnouncer(context, scope)
@@ -101,7 +126,17 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
     var mode by mutableStateOf(Mode.INFO)
 
     // MARK: - 03 / 04 本地演示板块（独立副本）
-    var timetable by mutableStateOf(loadDemoBoard(KEY_DEMO_TIMETABLE, DemoBoard()))
+    /// 03 全新安装的默认虚拟时钟：与网站一致，从当天 08:10:00 起跑。
+    private fun freshTimetableDefault(): DemoBoard {
+        val cal = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("GMT+8"))
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 8)
+        cal.set(java.util.Calendar.MINUTE, 10)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        return DemoBoard(baseMs = cal.timeInMillis, epochMs = System.currentTimeMillis())
+    }
+
+    var timetable by mutableStateOf(loadDemoBoard(KEY_DEMO_TIMETABLE, freshTimetableDefault()))
         private set
     var position by mutableStateOf(
         loadDemoBoard(KEY_DEMO_POSITION, DemoBoard(mapMode = "schematic"))
@@ -112,6 +147,27 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         private set
     var positionNowMs by mutableLongStateOf(position.baseMs)
         private set
+
+    // MARK: - 03 全国铁路运行图（路路通离线包 rail_data.js）
+    /// 已选线路 / 车次 / 晚点（独立存档）。
+    var railBoard by mutableStateOf(loadRailBoard())
+        private set
+    /// 解析后的全国线路数据；null 表示尚未就绪（此时 03 回退原有本地演示）。
+    var railData by mutableStateOf<RailData?>(null)
+        private set
+    var railLoading by mutableStateOf(false)
+        private set
+    /// 最近一次网络刷新失败原因（使用缓存时仍保留显示）。
+    var railError by mutableStateOf("")
+        private set
+    /// 使用本地缓存时的提示（如「网络刷新失败，继续使用本地缓存」）。
+    var railCacheNotice by mutableStateOf("")
+        private set
+    var railProgressBytes by mutableLongStateOf(0L)
+        private set
+    var railProgressTotal by mutableLongStateOf(-1L)
+        private set
+    private var railJob: kotlinx.coroutines.Job? = null
     /// 运行图 2× 等缩放时的横向拖动中心（分钟，内存态）。
     var timetableCenterMin by mutableStateOf<Double?>(null)
         private set
@@ -171,6 +227,155 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
     fun onResume() {
         tick(System.currentTimeMillis())
         scope.launch { refreshTrains(force = false) }
+    }
+
+    // MARK: - 03 运行时刻全国运行图：加载 / 刷新 / 状态
+
+    private fun loadRailBoard(): RailBoard {
+        val raw = prefs.getString(KEY_RAIL_BOARD, null) ?: return RailBoard()
+        return try {
+            val o = JSONObject(raw)
+            val delays = mutableMapOf<String, Int>()
+            val dj = o.optJSONObject("delays")
+            if (dj != null) {
+                for (k in dj.keys()) {
+                    val v = dj.optInt(k, 0)
+                    if (v > 0) delays[k] = v
+                }
+            }
+            RailBoard(
+                line = o.optString("line", ""),
+                selected = o.optString("selected", ""),
+                delays = delays
+            )
+        } catch (_: Exception) {
+            RailBoard()
+        }
+    }
+
+    private fun persistRailBoard(board: RailBoard) {
+        try {
+            val o = JSONObject()
+            o.put("line", board.line)
+            o.put("selected", board.selected)
+            o.put("delays", JSONObject().also { d -> board.delays.forEach { (k, v) -> d.put(k, v) } })
+            prefs.edit().putString(KEY_RAIL_BOARD, o.toString()).apply()
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun updateRailBoard(next: RailBoard) {
+        railBoard = next
+        persistRailBoard(next)
+    }
+
+    /// 03 缩放 / 跟随的初始值（单独保存，不参与每秒重组）。
+    fun railViewInitial(): Pair<Float, Boolean> {
+        if (!railViewLoaded) {
+            railViewLoaded = true
+            try {
+                val raw = prefs.getString(KEY_RAIL_VIEW, null)
+                if (!raw.isNullOrEmpty()) {
+                    val o = JSONObject(raw)
+                    railViewZoom = o.optDouble("zoom", 1.0).toFloat().coerceIn(1f, 12f)
+                    railViewFollow = o.optBoolean("follow", true)
+                }
+            } catch (_: Exception) {
+            }
+        }
+        return Pair(railViewZoom, railViewFollow)
+    }
+
+    /// 缩放 / 跟随变化时防抖写入 SharedPreferences（300ms）。
+    fun saveRailView(zoom: Float, follow: Boolean) {
+        railViewZoom = zoom.coerceIn(1f, 12f)
+        railViewFollow = follow
+        railViewLoaded = true
+        railViewHandler.removeCallbacks(railViewSaveRunnable)
+        railViewHandler.postDelayed(railViewSaveRunnable, 300)
+    }
+
+    /// 首次进入 03 时开始加载：先读本地缓存立即显示，再尝试网络刷新。
+    fun railEnsureLoaded() {
+        if (railJob?.isActive == true) return
+        if (railData != null && railError.isEmpty()) return
+        startRailLoad(initial = railData == null)
+    }
+
+    /// 「刷新数据」/「重试」：强制从服务器重新下载。
+    fun railRefresh() {
+        if (railJob?.isActive == true) return
+        startRailLoad(initial = railData == null)
+    }
+
+    private fun startRailLoad(initial: Boolean) {
+        railLoading = true
+        railError = ""
+        railProgressBytes = 0L
+        railProgressTotal = -1L
+        railJob = scope.launch {
+            try {
+                if (railData == null) {
+                    val cached = railRepo.loadCache()
+                    if (cached != null) {
+                        railData = cached
+                        railCacheNotice = "已载入本地缓存，正在检查更新…"
+                    }
+                }
+                val fresh = railRepo.refresh { downloaded, total ->
+                    scope.launch {
+                        railProgressBytes = downloaded
+                        railProgressTotal = total
+                    }
+                }
+                railData = fresh
+                railCacheNotice = ""
+                railError = ""
+            } catch (e: Exception) {
+                val msg = e.message ?: "加载失败"
+                if (railData != null) {
+                    railError = "网络刷新失败：$msg"
+                    railCacheNotice = "继续使用本地缓存（${RailDataFormat.builtAtText(railData?.meta?.builtAt ?: "")}）"
+                } else {
+                    railError = msg
+                    railCacheNotice = ""
+                }
+            } finally {
+                railLoading = false
+            }
+        }
+    }
+
+    /// 切换线路：选中该线第一条显示车次，清空晚点，缩放/跟随复位（由界面同步 view 状态）。
+    fun railSelectLine(name: String) {
+        val data = railData ?: return
+        val idx = data.index[name] ?: return
+        val line = data.lines[idx]
+        val first = line.displayTrains.firstOrNull()?.code ?: ""
+        updateRailBoard(RailBoard(line = line.name, selected = first, delays = emptyMap()))
+        saveRailView(1f, true)
+    }
+
+    fun railSelectTrain(code: String) {
+        val b = railBoard
+        if (b.selected == code || code.isEmpty()) return
+        updateRailBoard(b.copy(selected = code))
+    }
+
+    fun railDelayTrain(code: String, mins: Int = 10) {
+        if (code.isEmpty()) return
+        val b = railBoard
+        val delays = b.delays.toMutableMap()
+        delays[code] = (delays[code] ?: 0) + mins
+        updateRailBoard(b.copy(delays = delays, selected = code))
+    }
+
+    fun railClearDelay(code: String) {
+        if (code.isEmpty()) return
+        val b = railBoard
+        val delays = b.delays.toMutableMap()
+        delays.remove(code)
+        updateRailBoard(b.copy(delays = delays, selected = code))
     }
 
     /// 每秒由界面时钟驱动：更新时间、触发 45 秒自动刷新 / 12 秒失败重试 / 20 秒翻页。
