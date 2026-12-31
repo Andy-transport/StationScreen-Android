@@ -336,7 +336,7 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsGroupTitle("关于知轨与数据边界", "ABOUT ZHIGUI & DATA BOUNDARIES")
                         InfoRow("应用", "知轨")
-                        InfoRow("版本", "1.0.11 (12)")
+                        InfoRow("版本", "1.0.12 (13)")
                         InfoRow("包名", "com.andy.stationscreen")
                         InfoRow("最低系统", "Android 8.0 (API 26) · 纯原生 Kotlin + Compose，无内嵌浏览器内核")
                         InfoRow("时刻数据", "路路通离线包 rail_data.js（非官方、非实时，无开行日期校验）")

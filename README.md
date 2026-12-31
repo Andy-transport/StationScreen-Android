@@ -51,6 +51,15 @@ v1.0.2 真机实测「过渡动画生硬、卡」，v1.0.3 针对 GPU 渲染与 
 - **指示器果冻形变精简**：中间位置（两页之间）水平略拉长 +4.5% / 垂直压扁 −3.5%，按压时再放大 2%，仍只走 `graphicsLayer`，零采样。
 - **不变的红线**：底栏 `LiquidGlassSurface` 仍是唯一采样点且参数固定（`blur(6dp) + lens(10dp, 14dp)`），`layerBackdrop` 只包裹 Pager 内容层，记录层内没有任何 `drawBackdrop`；`NavIndicator` 仍是零采样胶囊。
 
+## 启动图标更换为「和谐」红色机车（v1.0.12 · versionCode 13）
+
+- **新图标**：采用用户提供的「和谐」红色机车正面插画（`artwork/launcher-source.jpg`，主稿 `artwork/appicon-1024.png`），白底 `#FFFFFF`。
+- **自适应图标（Android 8.0+）**：`mipmap-anydpi-v26/ic_launcher.xml` / `ic_launcher_round.xml` 保持不变（背景 `@color/ic_launcher_background` 由 `#0B0D10` 改为 `#FFFFFF`，前景 `@mipmap/ic_launcher_foreground`）。前景为 108dp 透明画布，插画等比缩放、按内容外接框精确居中，最远像素半径限制在 `32.5dp`（66dp 安全圆半径 33dp，留 0.5dp 余量）：主内容 `42.2 × 60.0 dp`（占 108dp 画布 55.6%），受电弓顶部、两侧扶手、排障器与车轮底部在圆形 / 水滴 / 圆角矩形遮罩下均不裁切。原图与边缘连通的近白底色泛洪去除为透明，与 `#FFFFFF` 背景层无缝融合。
+- **传统图标**：`mipmap-{m,h,xh,xxh,xxxh}dpi` 的 `ic_launcher.png`（白底方形）、`ic_launcher_round.png`（白底圆形）与 `ic_launcher_foreground.png`（108dp 透明前景）全部重新生成；传统图标内主内容高约 48dp 的 88%（最远点半径 22.9dp < 24dp 内切圆）。
+- **启动页**：仓库无 `values-v31` 自定义启动页配置，Android 12+ 系统启动画面默认使用更新后的自适应图标（前景已收在安全区内，不裁切）；冷启动 550W 片头不变。
+- **生成脚本**：`scripts/make_icons.py` 重写为白底去背 + 安全圆约束的自适应 / 传统图标生成流程（`python3 scripts/make_icons.py` 一键重建）。
+- **版本**：`1.0.12 (13)`（`app/build.gradle.kts` 与设置页同步）。
+
 ## 底栏液态玻璃通透感修复（v1.0.11 · versionCode 12）
 
 - **根因**：`glassSurface` 底色 alpha 偏高（`0.42–0.55`）、`fallbackGlass` 高达 `0.86–0.90`，把底栏背后的内容与折射几乎盖死；底栏 `blur 6dp + lens 10/14dp` 折射偏弱、模糊偏糊；指示器胶囊缺少玻璃高光边缘；Android 12 及以下或 `CrashGuard` 安全模式会静默降级，用户无从得知。
@@ -179,7 +188,8 @@ app/src/main/java/com/andy/stationscreen/
   SettingsScreen.kt      设置与关于
   IntroScreen.kt         冷启动 550W 站务推演片头（Canvas 雷达 + 渐变标题 + 进度条）
 app/src/main/res/xml/network_security_config.xml
-scripts/make_icons.py    由 artwork/appicon-1024.png 生成 launcher 图标
+scripts/make_icons.py    由 artwork/appicon-1024.png 生成 launcher 图标（安全区自适应前景 + 传统方形/圆形）
+artwork/                 图标主稿（appicon-1024.png）与原始插画（launcher-source.jpg）
 ```
 
 ## 已知限制
