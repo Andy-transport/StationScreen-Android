@@ -95,7 +95,7 @@ fun PositionScreen(store: AppStore) {
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(horizontal = 16.dp)
-            .padding(bottom = 112.dp + navBottom),
+            .padding(bottom = BottomNavContentClearance + navBottom),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         Column {

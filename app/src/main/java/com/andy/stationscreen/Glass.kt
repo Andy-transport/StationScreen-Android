@@ -27,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Outline
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -188,7 +187,7 @@ fun GlassSurface(
 /**
  * 液态玻璃表面（仅用于记录层**之外**的悬浮控件，例如底部悬浮导航栏）：
  * - Android 13+ 且未处于安全模式：通过 `drawBackdrop` 采样兄弟层 `layerBackdrop`，
- *   叠加 vibrancy + blur + 单次折射采样（无多通道色散）+ 高光 + 投影 + 双层细描边；
+ *   叠加 vibrancy + blur + 单次折射采样（无多通道色散）+ Backdrop 自带高光与轻投影；
  * - 其他情况：自动降级为磨砂材质。
  *
  * 性能约定（v1.0.3）：`blur` / `lens` 半径固定不变（不随按压/拖动逐帧修改），
@@ -329,10 +328,10 @@ private fun GlassSurfaceImpl(
             }
         }
         val highlightBlock = remember {
-            { Highlight.Default.copy(alpha = 0.82f, style = HighlightStyle.Default(angle = 45f, falloff = 1f)) }
+            { Highlight.Default.copy(alpha = 0.66f, style = HighlightStyle.Default(angle = 45f, falloff = 1f)) }
         }
         val shadowBlock = remember(dark) {
-            { Shadow(radius = 12.dp, alpha = if (dark) 0.45f else 0.16f) }
+            { Shadow(radius = 8.dp, alpha = if (dark) 0.27f else 0.12f) }
         }
         val drawSurfaceBlock: DrawScope.() -> Unit = remember(
             dark, surfaceColor, tintColor, pressProgress, boost
@@ -346,26 +345,7 @@ private fun GlassSurfaceImpl(
                 if (overlay > 0.001f) drawRect(Color.White.copy(alpha = overlay))
             }
         }
-        val doubleBorderBlock: DrawScope.() -> Unit = remember(dark, shape) {
-            {
-                strokeGlassShape(
-                    shape = shape,
-                    brush = Brush.linearGradient(
-                        listOf(
-                            Color.White.copy(alpha = if (dark) 0.50f else 0.92f),
-                            Color.White.copy(alpha = if (dark) 0.06f else 0.24f)
-                        )
-                    ),
-                    width = 1.1.dp.toPx()
-                )
-                strokeGlassShape(
-                    shape = shape,
-                    brush = SolidColor(Color.White.copy(alpha = if (dark) 0.16f else 0.48f)),
-                    width = 0.7.dp.toPx(),
-                    inset = 2.4.dp.toPx()
-                )
-            }
-        }
+        // 外框仅使用 Backdrop 自身的光学高光；不叠加额外白边与内圈。
         Box(
             base
                 .drawBackdrop(
@@ -375,7 +355,7 @@ private fun GlassSurfaceImpl(
                     highlight = highlightBlock,
                     shadow = shadowBlock,
                     onDrawSurface = drawSurfaceBlock,
-                    onDrawFront = doubleBorderBlock
+                    onDrawFront = {}
                 )
                 .then(clickableModifier)
                 .padding(contentPadding),

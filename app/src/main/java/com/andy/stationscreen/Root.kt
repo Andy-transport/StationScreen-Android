@@ -61,10 +61,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -215,7 +213,7 @@ fun StationScreenApp(store: AppStore) {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = BottomNavOuterMargin)
             )
 
             if (store.showPicker) {
@@ -352,6 +350,12 @@ fun StationSwitchBar(store: AppStore) {
 
 // MARK: - 底部悬浮液态玻璃导航栏
 
+// 内容末尾留出悬浮栏实际高度 + 底边距 + 10dp 可读间隔；系统手势区由各页面另行计算。
+// 保留内容在滑动时经过玻璃后方，不在 Pager 底部裁掉采样区域。
+private val BottomNavHeight = 64.dp
+private val BottomNavOuterMargin = 10.dp
+internal val BottomNavContentClearance = BottomNavHeight + BottomNavOuterMargin + 10.dp
+
 /// 底栏与原生 Pager 同源：页面滑动、点击 Tab、拖动胶囊都驱动同一个位置。
 /// 仍只对内容层做一次固定折射采样；记录层内不允许 drawBackdrop。
 private data class NavPagerDrag(val deltas: Channel<Float>, val job: Job)
@@ -365,6 +369,7 @@ private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, reduceMotion:
     val scope = rememberCoroutineScope()
     val modes = remember { AppStore.Mode.entries.toList() }
     val press = remember { Animatable(0f) }
+    val navBoost = remember(press) { { press.value } }
     var dragSession by remember { mutableStateOf<NavPagerDrag?>(null) }
     val pressSpring = remember {
         spring<Float>(dampingRatio = 0.82f, stiffness = 560f, visibilityThreshold = 0.001f)
@@ -383,7 +388,7 @@ private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, reduceMotion:
         modifier = modifier
             .widthIn(max = 420.dp)
             .fillMaxWidth()
-            .height(64.dp)
+            .height(BottomNavHeight)
     ) {
         val tabWidth = ((maxWidth - 8.dp) / modes.size).coerceAtLeast(1.dp)
         val tabWidthPx = with(density) { tabWidth.toPx() }.coerceAtLeast(1f)
@@ -398,10 +403,10 @@ private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, reduceMotion:
             tone = GlassTone.NEUTRAL,
             contentPadding = PaddingValues(4.dp),
             pressScale = 1f,
-            boost = { press.value },
-            lensHeight = 14.dp,
-            lensAmount = 22.dp,
-            blurRadius = 3.dp
+            boost = navBoost,
+            lensHeight = 12.dp,
+            lensAmount = 16.dp,
+            blurRadius = 4.dp
         ) {
             Box(
                 modifier = Modifier
@@ -480,7 +485,7 @@ private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, reduceMotion:
     }
 }
 
-/// 零采样滑动指示器：纯半透明暖金 / 白渐变胶囊 + 顶部高光细描边 + 轻投影。
+/// 零采样滑动指示器：轻薄半透明暖金 / 白渐变胶囊，单一道细描边。
 /// 只用 graphicsLayer 的 translationX / scaleX / scaleY 做硬件合成动画，不对 backdrop 做任何 blur / lens 采样。
 @Composable
 private fun NavIndicator(
@@ -496,37 +501,21 @@ private fun NavIndicator(
     val shape = RoundedCornerShape(50)
     val dark = p.isDark
 
+    // 指示器只给已经折射的底栏轻度染色，不用不透明白底或第二次采样覆盖真实背景。
     val fillBrush = remember(dark, p.gold) {
-        if (dark) {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.14f),
-                    p.gold.copy(alpha = 0.26f)
-                )
+        Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (dark) 0.12f else 0.24f),
+                p.gold.copy(alpha = if (dark) 0.15f else 0.12f)
             )
-        } else {
-            Brush.linearGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.86f),
-                    p.gold.copy(alpha = 0.30f)
-                )
-            )
-        }
+        )
     }
     val rimBrush = remember(dark, p.gold) {
         Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = if (dark) 0.58f else 0.98f),
-                p.gold.copy(alpha = if (dark) 0.42f else 0.60f)
+                Color.White.copy(alpha = if (dark) 0.36f else 0.62f),
+                p.gold.copy(alpha = if (dark) 0.22f else 0.30f)
             )
-        )
-    }
-    // 顶部白亮内高光：从顶边亮白向下柔和淡出，纯零采样（只在 drawBehind 硬件层描边）。
-    val topSheenBrush = remember(dark) {
-        Brush.verticalGradient(
-            0f to Color.White.copy(alpha = if (dark) 0.62f else 0.96f),
-            0.42f to Color.White.copy(alpha = if (dark) 0.12f else 0.28f),
-            1f to Color.Transparent
         )
     }
 
@@ -547,32 +536,18 @@ private fun NavIndicator(
         modifier = modifier
             .width(width)
             .graphicsLayer(layerBlock)
-            .shadow(
-                elevation = 5.dp,
-                shape = shape,
-                clip = false,
-                ambientColor = if (dark) Color.Black else p.shadow,
-                spotColor = if (dark) Color.Black else p.shadow
-            )
             .clip(shape)
             .drawBehind {
                 drawRect(fillBrush)
                 val progress = sanitizeProgress(pressProgress())
-                val overlay = (if (dark) 0.07f else 0.18f) * progress
+                val overlay = (if (dark) 0.05f else 0.08f) * progress
                 if (overlay > 0.001f) drawRect(Color.White.copy(alpha = overlay))
-                // 顶部高光细描边 + 顶部白亮内高光 + 内圈柔光：轻玻璃质感，无需采样。
-                strokeGlassShape(shape = shape, brush = rimBrush, width = 1.1.dp.toPx())
+                // 一道内收半像素宽度的边缘高光，避免裁掉描边或堆出第二层玻璃。
                 strokeGlassShape(
                     shape = shape,
-                    brush = topSheenBrush,
-                    width = 1.0.dp.toPx(),
-                    inset = 1.0.dp.toPx()
-                )
-                strokeGlassShape(
-                    shape = shape,
-                    brush = SolidColor(Color.White.copy(alpha = if (dark) 0.14f else 0.60f)),
-                    width = 0.6.dp.toPx(),
-                    inset = 2.0.dp.toPx()
+                    brush = rimBrush,
+                    width = 0.8.dp.toPx(),
+                    inset = 0.4.dp.toPx()
                 )
             }
     )

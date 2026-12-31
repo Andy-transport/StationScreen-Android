@@ -112,7 +112,7 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp)
-                    .padding(top = 14.dp, bottom = if (overlay) 28.dp else 112.dp + navBottom),
+                    .padding(top = 14.dp, bottom = if (overlay) 28.dp else BottomNavContentClearance + navBottom),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 // ── 外观与配色 ─────────────────────────────────────────────
@@ -336,7 +336,7 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsGroupTitle("关于知轨与数据边界", "ABOUT ZHIGUI & DATA BOUNDARIES")
                         InfoRow("应用", "知轨")
-                        InfoRow("版本", "1.0.12 (13)")
+                        InfoRow("版本", "1.0.13 (14)")
                         InfoRow("包名", "com.andy.stationscreen")
                         InfoRow("最低系统", "Android 8.0 (API 26) · 纯原生 Kotlin + Compose，无内嵌浏览器内核")
                         InfoRow("时刻数据", "路路通离线包 rail_data.js（非官方、非实时，无开行日期校验）")
@@ -444,7 +444,7 @@ private fun LiquidGlassStatusRow() {
         }
         else -> {
             statusText = "已启用（AGSL 实时折射 · Android API $api）"
-            detail = "底栏实时采样背景层：vibrancy + blur 3dp + lens 14/22dp；滑动指示器为顶部白亮高光零采样玻璃胶囊。"
+            detail = "底栏实时采样背景层：vibrancy + blur 4dp + lens 12/16dp；选中胶囊为半透明轻染色单边高光，不重复采样。"
             statusColor = p.green
         }
     }

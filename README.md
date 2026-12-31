@@ -18,7 +18,7 @@
 - 其余所有按钮 / 胶囊 / 搜索框（`GlassSurface` / `GlassButton`）一律使用不采样的磨砂材质：半透明磨砂底 + 白→暖金渐变描边 + 弹性按压。
 - **Android 13+（API 33）**：底部导航栏启用真实 AGSL 折射、高光、轻度模糊。
 - **Android 8–12（API 26–32）**：全部自动降级为磨砂外观，且不挂载 `layerBackdrop`。
-- 适配 edge-to-edge 状态栏 / 导航栏安全区；页面底部留出 `112dp + 导航栏高度`，末行车次不会被悬浮栏挡住。
+- 适配 edge-to-edge 状态栏 / 导航栏安全区；页面底部统一留出 `BottomNavContentClearance（64dp 栏高 + 10dp 外边距 + 10dp 间隔）+ 导航栏高度`，末行车次不会被悬浮栏挡住。
 
 ## 动效升级（v1.0.2）
 
@@ -50,6 +50,17 @@ v1.0.2 真机实测「过渡动画生硬、卡」，v1.0.3 针对 GPU 渲染与 
 - **底栏拖动**：`pointerInput` + 手写速度投影改为 `draggable` + 单一 `Channel` 驱动的 `pager.scroll(MutatePriority.UserInput)` 协程，整个手势不为每个触摸事件启动协程；松手按速度投影吸附到最近页。组合被销毁时 `DisposableEffect` 关闭通道并取消协程，防止泄漏。
 - **指示器果冻形变精简**：中间位置（两页之间）水平略拉长 +4.5% / 垂直压扁 −3.5%，按压时再放大 2%，仍只走 `graphicsLayer`，零采样。
 - **不变的红线**：底栏 `LiquidGlassSurface` 仍是唯一采样点且参数固定（`blur(6dp) + lens(10dp, 14dp)`），`layerBackdrop` 只包裹 Pager 内容层，记录层内没有任何 `drawBackdrop`；`NavIndicator` 仍是零采样胶囊。
+
+## 底栏液态玻璃光学高光修复（v1.0.13 · versionCode 14）
+
+- **合入用户提供的 Codex 补丁**（`知轨-v1.0.11-底栏液态玻璃修复`），针对底栏「双层描边、高光过量、指示器叠玻璃」做减法，回归 Backdrop 自带的光学高光：
+- **`Glass.kt`**：`Highlight` 透明度 `0.82 → 0.66`；`Shadow` 由 `12dp` 收为 `8dp`（alpha 深色 `0.45 → 0.27`、浅色 `0.16 → 0.12`）；移除自绘 `doubleBorderBlock` 双层白边 / 内圈，`onDrawFront = {}`，外框只保留 Backdrop 自身高光；不再使用的 `SolidColor` 导入删除。
+- **`Root.kt` 底栏折射参数**：`blur 3dp → 4dp`、`lensHeight 14dp → 12dp`、`lensAmount 22dp → 16dp`；`boost = navBoost`（`remember(press)` 固定引用，避免 drawBackdrop 修饰符比较失配而逐帧重建 RenderEffect）。
+- **`NavIndicator` 极简化**：选中胶囊改为轻薄半透明暖金 / 白渐变 + 单一道内收 `0.8dp` 细描边（`inset 0.4dp`），去掉不透明白底、第二层玻璃、顶部白亮内高光与 `shadow`；只给已折射的底栏轻度染色，不重复采样。
+- **内容留白统一**：新增 `BottomNavHeight = 64.dp`、`BottomNavOuterMargin = 10.dp`、`BottomNavContentClearance = BottomNavHeight + BottomNavOuterMargin + 10.dp`（84dp）；信息 / 大屏 / 时刻 / 位置 / 预警 / 设置 6 个页面底部留白全部改用 `BottomNavContentClearance + navBottom`。
+- **设置页液态玻璃状态行**：说明文字同步为「vibrancy + blur 4dp + lens 12/16dp；选中胶囊为半透明轻染色单边高光，不重复采样」。
+- **红线不变**：`drawBackdrop` 仍仅在 `Glass.kt`；图标（「和谐」红色机车）、零 WebView、隐私政策 / 法律声明 / 版权说明、05 预警、11 套主题均未改动。
+- **版本**：`1.0.13 (14)`（`app/build.gradle.kts` 与设置页同步）。
 
 ## 启动图标更换为「和谐」红色机车（v1.0.12 · versionCode 13）
 
