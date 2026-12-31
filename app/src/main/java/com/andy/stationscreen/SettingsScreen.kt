@@ -48,6 +48,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import java.util.Locale
@@ -319,11 +320,12 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                     }
                 }
 
-                // ── 关于与数据边界 ─────────────────────────────────────────
+                // ── 关于知轨与数据边界 ─────────────────────────────────────────
                 Panel {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SettingsGroupTitle("关于与数据边界", "ABOUT & DATA BOUNDARIES")
-                        InfoRow("版本", "1.0.8 (9)")
+                        SettingsGroupTitle("关于知轨与数据边界", "ABOUT ZHIGUI & DATA BOUNDARIES")
+                        InfoRow("应用", "知轨")
+                        InfoRow("版本", "1.0.9 (10)")
                         InfoRow("包名", "com.andy.stationscreen")
                         InfoRow("最低系统", "Android 8.0 (API 26) · 纯原生 Kotlin + Compose，无内嵌浏览器内核")
                         InfoRow("时刻数据", "路路通离线包 rail_data.js（非官方、非实时，无开行日期校验）")
@@ -334,6 +336,31 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                             "数据边界：车次与时刻来自离线包与公开近似坐标，全部为本地估算与推演，不是实时列车位置、不是官方调度范围、不代表当日实际开行；不提供正晚点、余票、检票口与机车配属，缺失字段显示「—」。本应用仅限个人侧载。",
                             style = textStyle(p.textSecondary, 11)
                         )
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp)
+                                .height(1.dp)
+                                .background(p.border)
+                        )
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            BasicText(
+                                "知轨 版权所有",
+                                style = textStyle(p.textPrimary, 12, FontWeight.SemiBold, textAlign = TextAlign.Center),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            BasicText(
+                                "Copyright © 2026-2027 RailMind. All rights reserved.",
+                                style = textStyle(p.textMuted, 10, textAlign = TextAlign.Center),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
             }

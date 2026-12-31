@@ -38,6 +38,7 @@ class AlertMonitorService : Service() {
 
     companion object {
         const val CHANNEL_ID = "alert_monitor"
+        const val CHANNEL_NAME = "知轨 · 列车预警"
         const val NOTIF_ID = 55051
         const val ACTION_STOP = "com.andy.stationscreen.action.ALERT_MONITOR_STOP"
         private const val UPDATE_INTERVAL_MS = 20_000L
@@ -62,10 +63,15 @@ class AlertMonitorService : Service() {
         fun ensureChannel(context: Context): NotificationManager {
             val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val existing = nm.getNotificationChannel(CHANNEL_ID)
+                if (existing != null && existing.name != CHANNEL_NAME) {
+                    // 覆盖安装后把旧渠道名同步为「知轨 · 列车预警」
+                    nm.deleteNotificationChannel(CHANNEL_ID)
+                }
                 if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                     val ch = NotificationChannel(
                         CHANNEL_ID,
-                        "列车预警后台监测",
+                        CHANNEL_NAME,
                         NotificationManager.IMPORTANCE_LOW
                     ).apply {
                         description = "后台监测时的低打扰常驻通知（阈值与最近命中车次估算摘要，非实时）"
@@ -96,7 +102,7 @@ class AlertMonitorService : Service() {
             )
             val builder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_menu_mylocation)
-                .setContentTitle("车站信息屏 · 列车预警后台监测")
+                .setContentTitle("知轨 · 列车预警")
                 .setContentText(summary)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(summary))
                 .setOngoing(true)

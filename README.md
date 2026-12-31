@@ -1,6 +1,6 @@
-# StationScreen-Android（车站信息屏 · Android 原生版）
+# 知轨（StationScreen-Android）
 
-把「车站信息屏」（`http://39.106.52.177:4310/`）做成 **纯原生 Android App**：Kotlin + Jetpack Compose，零 WebView；液态玻璃效果由 [`io.github.kyant0:backdrop:2.0.2`](https://github.com/Kyant0/AndroidLiquidGlass) 提供。是 iOS 版 [`Andy-transport/StationScreen-App`](https://github.com/Andy-transport/StationScreen-App) 的 Android 对应版本。
+把「车站信息屏」（`http://39.106.52.177:4310/`）做成 **纯原生 Android App「知轨」**：Kotlin + Jetpack Compose，零 WebView；液态玻璃效果由 [`io.github.kyant0:backdrop:2.0.2`](https://github.com/Kyant0/AndroidLiquidGlass) 提供。是 iOS 版 [`Andy-transport/StationScreen-App`](https://github.com/Andy-transport/StationScreen-App) 的 Android 对应版本。
 
 ## 功能
 
@@ -50,6 +50,18 @@ v1.0.2 真机实测「过渡动画生硬、卡」，v1.0.3 针对 GPU 渲染与 
 - **底栏拖动**：`pointerInput` + 手写速度投影改为 `draggable` + 单一 `Channel` 驱动的 `pager.scroll(MutatePriority.UserInput)` 协程，整个手势不为每个触摸事件启动协程；松手按速度投影吸附到最近页。组合被销毁时 `DisposableEffect` 关闭通道并取消协程，防止泄漏。
 - **指示器果冻形变精简**：中间位置（两页之间）水平略拉长 +4.5% / 垂直压扁 −3.5%，按压时再放大 2%，仍只走 `graphicsLayer`，零采样。
 - **不变的红线**：底栏 `LiquidGlassSurface` 仍是唯一采样点且参数固定（`blur(6dp) + lens(10dp, 14dp)`），`layerBackdrop` 只包裹 Pager 内容层，记录层内没有任何 `drawBackdrop`；`NavIndicator` 仍是零采样胶囊。
+
+## 知轨命名与版权说明（v1.0.9 · versionCode 10）
+
+- **App 显示名称**：由「车站信息屏」改为 **知轨**（`strings.xml` `app_name`），**包名 `com.andy.stationscreen` 不变**，可直接覆盖安装。
+- **后台预警常驻通知**：渠道名与通知标题同步为「知轨 · 列车预警」（`AlertMonitorService.kt`）。
+- **设置页「关于知轨与数据边界」**：显示应用名「知轨」、版本 `1.0.9 (10)`，卡片底部居中显示版权说明（随 11 套主题与深浅模式自适应配色，不采样 Backdrop）。
+- **版权说明**（`SettingsScreen.kt` 与 README 原样）：
+
+```
+知轨 版权所有
+Copyright © 2026-2027 RailMind. All rights reserved.
+```
 
 ## 列车预警 与 主题设置（v1.0.8 · versionCode 9）
 
@@ -160,3 +172,10 @@ scripts/make_icons.py    由 artwork/appicon-1024.png 生成 launcher 图标
 - 上行 / 下行按车次号末位奇偶推断，检票 / 候车按计划开点本地推断，均仅供参考。
 - 真实 AGSL 折射仅在 Android 13+ 开启（仅底部悬浮导航栏），其余控件与 Android 8–12 为磨砂外观。
 - 使用 debug 签名（个人侧载可直接安装）；未上架应用商店。
+
+## 版权
+
+```
+知轨 版权所有
+Copyright © 2026-2027 RailMind. All rights reserved.
+```
