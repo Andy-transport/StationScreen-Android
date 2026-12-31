@@ -30,19 +30,26 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,7 +75,8 @@ fun NowClockText(store: AppStore, style: TextStyle, modifier: Modifier = Modifie
 
 // MARK: - 通用面板
 
-/// 统一的自适应面板容器（浅色：白底 + 米金描边 + 轻柔投影；深色：黑曜石底 + 暖金描边）。
+/// 统一的自适应面板容器（浅色：白底 + 米金描边 + 轻柔投影；深色：黑曜石底 + 暖金描边；
+/// 新年红金：半透深红 / 暗金渐变底 + 1dp 暖金细框 #D8B165）。
 @Composable
 fun Panel(
     modifier: Modifier = Modifier,
@@ -85,11 +93,156 @@ fun Panel(
                 else Modifier.shadow(5.dp, shape, clip = true, ambientColor = p.shadow, spotColor = p.shadow)
             )
             .clip(shape)
-            .background(p.panel)
+            .background(ThemePalettes.panelFill(p))
             .border(1.dp, p.border, shape)
             .padding(padding),
         content = content
     )
+}
+
+// MARK: - 新年红金主题背景与金边祝福横幅（v1.0.14，仅「新年红金」主题生效）
+
+/// 全屏背景：普通主题为 Palette.background 纯色；「新年红金」为 #6B131B → #490A10 竖向渐变
+/// + 极淡暖金菱形暗格纹（纯 Compose Canvas 平铺绘制，零图片体积）。
+fun Modifier.appBackground(p: Palette): Modifier = drawBehind {
+    if (!p.isNewYear) {
+        drawRect(p.background)
+        return@drawBehind
+    }
+    drawRect(Brush.verticalGradient(listOf(Color(0xFF6B131B), Color(0xFF490A10))))
+    // 顶部柔和暖光，增加酒红漆面层次（对应网页版径向暖光）。
+    drawRect(
+        Brush.radialGradient(
+            colors = listOf(Color(0x38FFCD69), Color.Transparent),
+            center = Offset(size.width * 0.06f, -size.height * 0.02f),
+            radius = size.width * 1.15f
+        )
+    )
+    drawRect(
+        Brush.radialGradient(
+            colors = listOf(Color(0x26FF7A5F), Color.Transparent),
+            center = Offset(size.width * 0.94f, size.height * 0.04f),
+            radius = size.width * 1.05f
+        )
+    )
+    // 极淡暖金菱形暗格纹：45° / -45° 两组斜线平铺，间距 26dp，线宽 0.8dp。
+    val step = 26.dp.toPx()
+    val lineColor = Color(0xFFD8B165).copy(alpha = 0.055f)
+    val strokeW = 0.8.dp.toPx()
+    clipRect {
+        var c = -size.height
+        while (c < size.width) {
+            drawLine(lineColor, Offset(c, 0f), Offset(c + size.height, size.height), strokeW)
+            c += step
+        }
+        var d = 0f
+        while (d < size.width + size.height) {
+            drawLine(lineColor, Offset(d, 0f), Offset(d - size.height, size.height), strokeW)
+            d += step
+        }
+    }
+}
+
+/// 「新年红金」专属：金边祝福横幅（圆角细金描边胶囊 · 内部深酒红绸带渐变 · 左侧金色菱形盘扣祥纹
+/// + 两侧金色短竖条 · `2027 · 新年快乐 一路平安 · 万事顺遂`）。
+@Composable
+fun NewYearBanner(modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(
+                Brush.linearGradient(
+                    colorStops = arrayOf(
+                        0f to Color(0xFF8C121F),
+                        0.28f to Color(0xFFC52D35),
+                        0.5f to Color(0xFFDD4A43),
+                        0.74f to Color(0xFFBD2832),
+                        1f to Color(0xFF7D0E1B)
+                    )
+                )
+            )
+            .border(1.dp, Color(0xDBFFDD8F), shape)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        NewYearFret(mirror = false, modifier = Modifier.width(18.dp).height(8.dp))
+        NewYearKnot(size = 17.dp)
+        BasicText(
+            text = buildAnnotatedString {
+                withStyle(
+                    SpanStyle(
+                        color = Color(0xFFFFE6A6),
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.1.sp
+                    )
+                ) { append("2027 · 新年快乐") }
+                append("  ")
+                withStyle(
+                    SpanStyle(
+                        color = Color(0xFFFFE9C5),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Medium,
+                        letterSpacing = 0.7.sp
+                    )
+                ) { append("一路平安 · 万事顺遂") }
+            },
+            style = TextStyle(textAlign = TextAlign.Center),
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.weight(1f)
+        )
+        NewYearFret(mirror = true, modifier = Modifier.width(18.dp).height(8.dp))
+    }
+}
+
+/// 横幅两侧金色短竖条（4 根，由外向内渐亮；mirror = true 时镜像）。
+@Composable
+private fun NewYearFret(mirror: Boolean, modifier: Modifier = Modifier) {
+    Canvas(modifier) {
+        val bars = 4
+        val barW = 1.5.dp.toPx()
+        val gap = 2.6.dp.toPx()
+        val total = bars * barW + (bars - 1) * gap
+        val startX = (size.width - total) / 2f
+        val alphas = floatArrayOf(0.30f, 0.52f, 0.76f, 1f)
+        for (i in 0 until bars) {
+            val a = if (mirror) alphas[bars - 1 - i] else alphas[i]
+            val x = startX + i * (barW + gap)
+            drawRoundRect(
+                color = Color(0xFFE9BA68).copy(alpha = a * 0.9f),
+                topLeft = Offset(x, 0f),
+                size = Size(barW, size.height),
+                cornerRadius = CornerRadius(barW / 2f, barW / 2f)
+            )
+        }
+    }
+}
+
+/// 金色菱形盘扣祥纹：45° 旋转圆角方框 + 穿过中心的十字细线。
+@Composable
+private fun NewYearKnot(size: Dp) {
+    Canvas(Modifier.size(size)) {
+        val w = this.size.width
+        val c = Offset(w / 2f, w / 2f)
+        val gold = Color(0xFFF2CC7A)
+        val side = w * 0.62f
+        rotate(degrees = 45f, pivot = c) {
+            drawRoundRect(
+                color = gold,
+                topLeft = Offset(c.x - side / 2f, c.y - side / 2f),
+                size = Size(side, side),
+                cornerRadius = CornerRadius(w * 0.14f, w * 0.14f),
+                style = Stroke(width = 1.8.dp.toPx())
+            )
+            val over = w * 0.50f
+            drawLine(gold, Offset(c.x, c.y - over), Offset(c.x, c.y + over), 1.4.dp.toPx(), StrokeCap.Round)
+            drawLine(gold, Offset(c.x - over, c.y), Offset(c.x + over, c.y), 1.4.dp.toPx(), StrokeCap.Round)
+        }
+    }
 }
 
 // MARK: - 图标（Canvas 手绘，无第三方图标库）

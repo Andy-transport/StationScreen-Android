@@ -169,7 +169,7 @@ fun StationScreenApp(store: AppStore) {
     }
 
     CompositionLocalProvider(LocalPalette provides palette, LocalDensity provides scaledDensity) {
-        Box(Modifier.fillMaxSize().background(palette.background)) {
+        Box(Modifier.fillMaxSize().appBackground(palette)) {
             // 内容层：整屏滚动内容录进 backdrop 图层，仅供记录层**之外**的底部悬浮玻璃导航栏采样。
             // ⚠️ 记录层子树内部不得再有任何 drawBackdrop（GlassSurface / GlassButton 都是不采样的磨砂材质），
             // 否则记录层会采样正在录制的自身图层，形成循环并在 RenderThread 触发 SIGSEGV 冷启动闪退。
@@ -179,7 +179,7 @@ fun StationScreenApp(store: AppStore) {
                 Modifier
                     .fillMaxSize()
                     .then(if (sampleBackdrop) Modifier.layerBackdrop(backdrop) else Modifier)
-                    .background(palette.background)
+                    .appBackground(palette)
             ) {
                 // 原生水平 Pager：手势中两页直接跟手，不再等松手后另播一次整屏动画。
                 HorizontalPager(
@@ -254,20 +254,9 @@ fun AppTopBar(
             .padding(top = 10.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        if (store.theme == ThemeOption.NEWYEAR && store.newYearBarEnabled) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(7.dp))
-                    .background(ThemePalettes.newYearBarBrush())
-                    .padding(vertical = 3.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                BasicText(
-                    "新年快乐 · 2027 万事顺遂 · 一路平安",
-                    style = textStyle(Color(0xFFFFF3D6), 10, FontWeight.SemiBold, letterSpacing = 1.2f)
-                )
-            }
+        // 新年红金专属：01 车站信息顶部标题上方的金边祝福横幅（v1.0.14，可于设置关闭）。
+        if (mode == AppStore.Mode.INFO && store.theme == ThemeOption.NEWYEAR && store.newYearBarEnabled) {
+            NewYearBanner()
         }
         Row(
             verticalAlignment = Alignment.Top,

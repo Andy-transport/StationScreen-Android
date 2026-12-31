@@ -61,7 +61,7 @@ fun StationPickerScreen(store: AppStore) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(p.background)
+            .appBackground(p)
     ) {
         Column(Modifier.fillMaxSize().statusBarsPadding().imePadding()) {
             Row(

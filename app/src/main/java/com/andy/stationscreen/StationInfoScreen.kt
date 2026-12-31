@@ -69,6 +69,7 @@ fun StationInfoScreen(store: AppStore) {
                 Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
             }
         }
+        item(key = "bureau") { BureauPickerCard(store) }
         item(key = "source") {
             SourceCard(store, slot)
         }

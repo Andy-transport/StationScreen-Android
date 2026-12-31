@@ -20,7 +20,7 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
 
     enum class Mode(val eyebrow: String, val title: String, val subtitle: String, val tabTitle: String) {
         INFO(
-            "01 / STATION LIVE", "车站信息", "非官方 12306 小程序接口代理 · 不含正晚点", "信息"
+            "01 / INFORMATION", "车站信息", "非官方 12306 小程序接口代理 · 不含正晚点", "信息"
         ),
         BOARD(
             "02 / SHOWBOARD", "车站大屏", "左列上行 · 右列下行 · 1 小时内检票 / 候车优先（本地推断）", "大屏"
@@ -255,6 +255,16 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
 
     var stations by mutableStateOf(Station.quickFallback)
     var directory by mutableStateOf(DirectoryInfo())
+    /// 19 项铁路局选站数据（18 局 + 未归属）：随包 assets/bureau_data.json，启动后于 IO 线程解析。
+    var bureauData by mutableStateOf<BureauData?>(null)
+        private set
+    /// 当前展开的铁路局：null = 自动跟随当前站所属局；"" = 已收起；其余为局名。
+    var bureauOpen by mutableStateOf<String?>(null)
+        private set
+    var bureauCity by mutableStateOf("")
+        private set
+    var bureauQuery by mutableStateOf("")
+        private set
     var selectedStationId by mutableStateOf(
         prefs.getString(KEY_STATION, null)?.takeIf { it.isNotEmpty() } ?: "fengtai"
     )
@@ -322,6 +332,12 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         scope.launch {
             loadDirectory()
             refreshTrains(force = false)
+        }
+        scope.launch {
+            if (bureauData == null) {
+                val loaded = runCatching { withContext(Dispatchers.IO) { BureauData.load(appContext) } }.getOrNull()
+                if (loaded != null) bureauData = loaded
+            }
         }
     }
 
@@ -1060,6 +1076,66 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         if (refresh) {
             scope.launch { refreshTrains(force = false) }
         }
+    }
+
+    // MARK: - 按 19 铁路局选站（v1.0.14）
+
+    /// 当前站所属铁路局简称（未知归「未归属」）。
+    val currentBureau: String
+        get() = bureauData?.bureauOf(selectedStationId)
+            ?: when (selectedStationId) {
+                "harbin" -> "哈尔滨局"
+                "fengtai" -> "北京局"
+                else -> "未归属"
+            }
+
+    /// 实际展开的铁路局（null → 跟随当前站所属局；"" → 收起）。
+    val openBureau: String
+        get() = bureauOpen ?: currentBureau
+
+    fun pickBureau(name: String) {
+        val current = openBureau
+        bureauOpen = if (current == name) "" else name
+        bureauCity = ""
+        bureauQuery = ""
+    }
+
+    fun pickBureauCity(name: String) {
+        bureauCity = if (bureauCity == name) "" else name
+    }
+
+    fun collapseBureau() {
+        bureauOpen = ""
+    }
+
+    fun updateBureauQuery(value: String) {
+        bureauQuery = value
+    }
+
+    /// 某铁路局辖区的车站（按城市顺序 → 站序号排序；带城市 / 关键词筛选；不编造车站）。
+    fun bureauStations(bureau: String): List<Station> {
+        val data = bureauData ?: return emptyList()
+        val rec = data.record(bureau) ?: return emptyList()
+        val cityOrder = rec.cities.withIndex().associate { it.value.name to it.index }
+        val q = bureauQuery.trim().lowercase().replace(" ", "")
+        val city = bureauCity
+        val rows = mutableListOf<Pair<Station, Int>>()
+        for (station in stations) {
+            if (data.bureauOf(station.id) != bureau) continue
+            if (city.isNotEmpty() && station.city != city) continue
+            var rank = 0
+            if (q.isNotEmpty()) {
+                rank = searchRank(station, q)
+                if (rank >= 99) continue
+            }
+            rows.add(station to rank)
+        }
+        return rows.sortedWith(
+            compareBy<Pair<Station, Int>> { it.second }
+                .thenBy { cityOrder[it.first.city] ?: 9999 }
+                .thenBy { it.first.index }
+                .thenBy { it.first.id }
+        ).map { it.first }
     }
 
     // MARK: - 01 车站信息筛选

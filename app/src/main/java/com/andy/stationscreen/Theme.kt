@@ -22,7 +22,7 @@ enum class AppearanceMode(val raw: String, val label: String, val footnote: Stri
 enum class ThemeOption(val raw: String, val label: String, val accentHex: Long?, val footnote: String) {
     SYSTEM("system", "跟随系统", null, "按系统浅色 / 深色自动切换，暖金强调色（默认）。"),
     COLORFUL("colorful", "彩色", null, "随当前强调色相的高饱和柔和浅色底，强调色取站色（丰台金黄 / 冰城青蓝 / 其他车站固定取铁路蓝、夜间暗红、京张绿之一）。"),
-    NEWYEAR("newyear", "新年红金", 0xFFD4A017, "独立节庆主题：喜庆红金（#B91C1C / #D4A017），顶部可选细窄新年祝福条；不随站色变化。"),
+    NEWYEAR("newyear", "新年红金", 0xFFD4A017, "独立节庆主题：深酒红暗纹底 + 鎏金细描边卡片 + 01 顶部金边新年祝福横幅（2027 · 新年快乐）；不随站色变化。"),
     LIGHT("light", "浅色", null, "固定暖象牙白 + 铜金浅色主题。"),
     DARK("dark", "深色", null, "固定黑曜石 + 暖金深色主题。"),
     STATION_OLD("station", "随站（旧）", null, "旧版深色站色：丰台金黄 / 冰城青蓝，其余车站按站 id 固定取铁路蓝 / 夜间暗红 / 京张绿之一。"),
@@ -111,25 +111,30 @@ object ThemePalettes {
                 )
             }
             ThemeOption.NEWYEAR -> {
-                val accent = Color(0xFFD4A017)
+                // v1.0.14 新年红金：网页版 1:1 深酒红暗纹 + 鎏金细描边。
+                // 背景实际由 Modifier.appBackground 绘制 #6B131B → #490A10 竖向渐变与极淡暖金菱形暗格纹；
+                // background 字段保留同色系纯色作为兜底。
+                val gold = Color(0xFFD8B165)
                 DarkPalette.copy(
-                    background = Color(0xFF1C0A0A),
-                    panel = Color(0xFF2A1010),
-                    panelRaised = Color(0xFF361414),
-                    border = accent.copy(alpha = 0.28f),
-                    borderStrong = accent.copy(alpha = 0.60f),
-                    gold = accent,
-                    goldSoft = Color(0xFFF2CB6E),
-                    textPrimary = Color(0xFFFFF1DE),
-                    textSecondary = Color(0xFFD6B3A8),
-                    textMuted = Color(0xFFA1847B),
-                    red = Color(0xFFE5484D),
-                    green = Color(0xFF62C38A),
-                    blue = Color(0xFF7FB0E8),
-                    cyan = Color(0xFF5FC9D6),
-                    gray = Color(0xFF9C8F8A),
-                    glassSurface = Color(0xFF1C0A0A).copy(alpha = 0.16f),
-                    fallbackGlass = Color(0xFF2A1010).copy(alpha = 0.68f)
+                    isNewYear = true,
+                    background = Color(0xFF5A0F18),
+                    panel = Color(0x995A111D),
+                    panelRaised = Color(0xB3651522),
+                    border = gold.copy(alpha = 0.34f),
+                    borderStrong = gold.copy(alpha = 0.86f),
+                    gold = Color(0xFFEAC57E),
+                    goldSoft = Color(0xFFFFE2A8),
+                    textPrimary = Color(0xFFFFF4DA),
+                    textSecondary = Color(0xFFF0CFA0),
+                    textMuted = Color(0xFFC89C74),
+                    red = Color(0xFFFFA69A),
+                    green = Color(0xFFA8E6B0),
+                    blue = Color(0xFF9EC8F2),
+                    cyan = Color(0xFF93DFE2),
+                    gray = Color(0xFFCDAF9C),
+                    shadow = Color.Black.copy(alpha = 0.30f),
+                    glassSurface = Color(0xFF3A0710).copy(alpha = 0.18f),
+                    fallbackGlass = Color(0xFF4A0A15).copy(alpha = 0.72f)
                 )
             }
             ThemeOption.STATION_OLD -> darkWithAccent(Color(stationFixedHex(stationId)))
@@ -167,10 +172,14 @@ object ThemePalettes {
         )
     }
 
-    /// 新年祝福条渐变（仅新年红金主题显示）。
-    fun newYearBarBrush(): Brush = Brush.horizontalGradient(
-        listOf(Color(0xFFB91C1C), Color(0xFFD4A017), Color(0xFFB91C1C))
-    )
+    /// 新年红金主题面板填充：柔和半透深红 / 暗金层次（普通主题用纯色 panel）。
+    fun panelFill(p: Palette): Brush = if (p.isNewYear) Brush.linearGradient(
+        colorStops = arrayOf(
+            0f to Color(0x1BFFDA87),
+            0.44f to Color(0x8C70141F),
+            1f to Color(0xB83E0710)
+        )
+    ) else Brush.linearGradient(listOf(p.panel, p.panel))
 }
 
 /// 自适应双主题：
@@ -198,7 +207,9 @@ data class Palette(
     /// 液态玻璃 / 磨砂表面底色。
     val glassSurface: Color,
     /// API 26–32 降级磨砂底色。
-    val fallbackGlass: Color
+    val fallbackGlass: Color,
+    /// 是否「新年红金」主题：启用深酒红渐变 + 暖金菱形暗格纹背景与鎏金细节。
+    val isNewYear: Boolean = false
 ) {
     fun statusColor(key: String): Color = when (key) {
         "green" -> green

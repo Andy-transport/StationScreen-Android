@@ -73,7 +73,7 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
     Box(
         Modifier
             .fillMaxSize()
-            .background(p.background)
+            .appBackground(p)
     ) {
         Column(
             modifier = Modifier
@@ -141,7 +141,7 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                             ) {
                                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                     BasicText("顶部新年祝福条", style = textStyle(p.textPrimary, 12, FontWeight.Medium))
-                                    BasicText("在新年红金主题下，各板块顶部显示一条细窄的新年祝福条。", style = textStyle(p.textSecondary, 10))
+                                    BasicText("在新年红金主题下，01 车站信息顶部显示金边新年祝福横幅（2027 · 新年快乐 一路平安 · 万事顺遂）。", style = textStyle(p.textSecondary, 10))
                                 }
                                 GlassToggleSwitch(store.newYearBarEnabled) { store.updateNewYearBar(it) }
                             }
@@ -336,7 +336,7 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsGroupTitle("关于知轨与数据边界", "ABOUT ZHIGUI & DATA BOUNDARIES")
                         InfoRow("应用", "知轨")
-                        InfoRow("版本", "1.0.13 (14)")
+                        InfoRow("版本", "1.0.14 (15)")
                         InfoRow("包名", "com.andy.stationscreen")
                         InfoRow("最低系统", "Android 8.0 (API 26) · 纯原生 Kotlin + Compose，无内嵌浏览器内核")
                         InfoRow("时刻数据", "路路通离线包 rail_data.js（非官方、非实时，无开行日期校验）")
@@ -517,7 +517,7 @@ private fun LegalDocDialog(doc: LegalDoc, onDismiss: () -> Unit) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(p.background)
+                .appBackground(p)
         ) {
             Column(
                 modifier = Modifier
