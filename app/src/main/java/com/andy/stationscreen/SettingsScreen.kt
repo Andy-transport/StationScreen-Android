@@ -442,7 +442,7 @@ private fun LegalEntryRow(title: String, detail: String, onClick: () -> Unit) {
     }
 }
 
-/// 全屏原生详情弹窗：纯 BasicText + 磨砂面板，随深浅与 11 套主题自适应，零 WebView、不采样 Backdrop。
+/// 全屏原生详情弹窗：纯 BasicText + 磨砂面板，随深浅与 11 套主题自适应，零内嵌浏览器、不采样 Backdrop。
 @Composable
 private fun LegalDocDialog(doc: LegalDoc, onDismiss: () -> Unit) {
     val p = LocalPalette.current
