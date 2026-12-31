@@ -373,6 +373,8 @@ class RailDataRepository(context: Context) {
 
     fun hasCache(): Boolean = cacheFile.exists() && cacheFile.length() > MIN_VALID_BYTES
 
+    fun cacheSizeBytes(): Long = if (cacheFile.exists()) cacheFile.length() else 0L
+
     suspend fun loadCache(): RailData? = withContext(Dispatchers.IO) {
         if (!hasCache()) return@withContext null
         try {

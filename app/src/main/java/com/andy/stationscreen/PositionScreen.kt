@@ -445,7 +445,7 @@ private fun DrawScope.drawSchematic(
 
 // MARK: - 卫星底图（Esri World Imagery 瓦片 + 本地推演叠加层）
 
-private object TileRepository {
+internal object TileRepository {
     private val mem = LruCache<String, Bitmap>(64)
 
     fun load(context: Context, url: String): ImageBitmap? {

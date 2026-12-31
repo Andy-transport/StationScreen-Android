@@ -66,8 +66,8 @@ private val IntroRedDeep = Color(0xFFC93C25)
 /// 多层旋转雷达刻度环 + 暖金核心铁轨徽标 + 金属渐变「550W」+ 红→暖金进度条，
 /// 约 3.6 秒自动完成并淡出；点击「跳过片头 ↗」立即淡出。
 @Composable
-fun IntroScreen(onFinished: () -> Unit, modifier: Modifier = Modifier) {
-    val durationMs = 3600
+fun IntroScreen(onFinished: () -> Unit, reduceMotion: Boolean = false, modifier: Modifier = Modifier) {
+    val durationMs = if (reduceMotion) 1400 else 3600
     val progress = remember { Animatable(0f) }
     val fade = remember { Animatable(1f) }
     val skipSignal = remember { CompletableDeferred<Boolean>() }

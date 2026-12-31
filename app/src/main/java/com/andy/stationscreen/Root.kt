@@ -7,6 +7,7 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.background
@@ -67,6 +68,8 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -99,12 +102,12 @@ private fun Context.findActivity(): Activity? = when (this) {
 @Composable
 fun StationScreenApp(store: AppStore) {
     val systemDark = isSystemInDarkTheme()
-    val isDark = when (store.appearance) {
-        AppearanceMode.SYSTEM -> systemDark
-        AppearanceMode.DARK -> true
-        AppearanceMode.LIGHT -> false
+    val palette = ThemePalettes.resolve(store.theme, systemDark, store.selectedStationId)
+    val isDark = palette.isDark
+    val baseDensity = LocalDensity.current
+    val scaledDensity = remember(baseDensity, store.fontScale) {
+        Density(baseDensity.density, baseDensity.fontScale * store.fontScale)
     }
-    val palette = if (isDark) DarkPalette else LightPalette
 
     // 仅冷启动时播放一次 550W 片头；播放期间主界面已在后台加载数据。
     // 上次运行崩溃过时（CrashGuard 有记录）不播片头，直接露出主界面（崩溃日志由 MainActivity 的原生对话框展示）。
@@ -145,7 +148,7 @@ fun StationScreenApp(store: AppStore) {
     }
 
     // 页面和玻璃胶囊共享同一个位置；只在完整吸附后更新业务模式（包括大屏翻页计时）。
-    // 四个板块共享同一个 Pager：01 信息 / 02 大屏 / 03 时刻 / 04 位置。
+    // 六个板块共享同一个 Pager：01 信息 / 02 大屏 / 03 时刻 / 04 位置 / 05 预警 / 设置。
     val modes = remember { AppStore.Mode.entries.toList() }
     val pager = rememberPagerState(initialPage = store.mode.ordinal) { modes.size }
     LaunchedEffect(pager) {
@@ -157,8 +160,17 @@ fun StationScreenApp(store: AppStore) {
             if (page != null && store.mode != modes[page]) store.switchMode(modes[page])
         }
     }
+    // 设置页里点「前往 05 列车预警」等快捷跳转：由 Pager 消费待切页请求。
+    LaunchedEffect(store.pendingTab) {
+        val target = store.pendingTab ?: return@LaunchedEffect
+        val idx = modes.indexOf(target)
+        if (idx >= 0) {
+            if (store.reduceMotion) pager.scrollToPage(idx) else pager.animateScrollToPage(idx)
+        }
+        store.clearPendingTab()
+    }
 
-    CompositionLocalProvider(LocalPalette provides palette) {
+    CompositionLocalProvider(LocalPalette provides palette, LocalDensity provides scaledDensity) {
         Box(Modifier.fillMaxSize().background(palette.background)) {
             // 内容层：整屏滚动内容录进 backdrop 图层，仅供记录层**之外**的底部悬浮玻璃导航栏采样。
             // ⚠️ 记录层子树内部不得再有任何 drawBackdrop（GlassSurface / GlassButton 都是不采样的磨砂材质），
@@ -176,11 +188,11 @@ fun StationScreenApp(store: AppStore) {
                     state = pager,
                     modifier = Modifier.fillMaxSize(),
                     beyondViewportPageCount = 1,
-                    userScrollEnabled = !showIntro && !store.showPicker && !store.showSettings,
+                    userScrollEnabled = !showIntro && !store.showPicker,
                     flingBehavior = PagerDefaults.flingBehavior(
                         state = pager,
                         snapPositionalThreshold = 0.42f,
-                        snapAnimationSpec = spring(dampingRatio = 0.92f, stiffness = 420f)
+                        snapAnimationSpec = if (store.reduceMotion) snap() else spring(dampingRatio = 0.92f, stiffness = 420f)
                     ),
                     key = { modes[it] }
                 ) { page ->
@@ -189,6 +201,8 @@ fun StationScreenApp(store: AppStore) {
                         AppStore.Mode.BOARD -> ShowBoardScreen(store)
                         AppStore.Mode.TIMETABLE -> TimetableScreen(store)
                         AppStore.Mode.POSITION -> PositionScreen(store)
+                        AppStore.Mode.ALERTS -> AlertScreen(store)
+                        AppStore.Mode.SETTINGS -> SettingsScreen(store, overlay = false)
                     }
                 }
             }
@@ -197,17 +211,15 @@ fun StationScreenApp(store: AppStore) {
             BottomGlassNav(
                 pager = pager,
                 backdrop = if (sampleBackdrop) backdrop else null,
+                reduceMotion = store.reduceMotion,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = 22.dp, vertical = 10.dp)
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
             )
 
             if (store.showPicker) {
                 StationPickerScreen(store)
-            }
-            if (store.showSettings) {
-                SettingsScreen(store)
             }
 
             // 01 车站信息：点车次打开「播报试听」底部弹窗。
@@ -217,6 +229,7 @@ fun StationScreenApp(store: AppStore) {
             if (showIntro) {
                 IntroScreen(
                     onFinished = { showIntro = false },
+                    reduceMotion = store.reduceMotion,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -243,6 +256,21 @@ fun AppTopBar(
             .padding(top = 10.dp, bottom = 12.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (store.theme == ThemeOption.NEWYEAR && store.newYearBarEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(ThemePalettes.newYearBarBrush())
+                    .padding(vertical = 3.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                BasicText(
+                    "新年快乐 · 2027 万事顺遂 · 一路平安",
+                    style = textStyle(Color(0xFFFFF3D6), 10, FontWeight.SemiBold, letterSpacing = 1.2f)
+                )
+            }
+        }
         Row(
             verticalAlignment = Alignment.Top,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -270,7 +298,7 @@ fun AppTopBar(
                 modifier = Modifier.size(38.dp),
                 shape = CircleShape,
                 tone = GlassTone.NEUTRAL,
-                onClick = { store.showSettings = true }
+                onClick = { store.requestTab(AppStore.Mode.SETTINGS) }
             ) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     GlyphIcon(Glyph.GEAR, p.goldSoft, 18.dp)
@@ -332,7 +360,7 @@ private fun pagerProgress(pager: PagerState): Float =
     (pager.currentPage + pager.currentPageOffsetFraction).coerceIn(0f, (pager.pageCount - 1).toFloat())
 
 @Composable
-private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, modifier: Modifier = Modifier) {
+private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, reduceMotion: Boolean, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val modes = remember { AppStore.Mode.entries.toList() }
@@ -433,10 +461,12 @@ private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, modifier: Mod
                         NavTab(
                             mode = mode,
                             selected = pager.currentPage == page,
+                            reduceMotion = reduceMotion,
                             modifier = Modifier.weight(1f),
                             onClick = {
                                 scope.launch {
-                                    pager.animateScrollToPage(
+                                    if (reduceMotion) pager.scrollToPage(page)
+                                    else pager.animateScrollToPage(
                                         page,
                                         animationSpec = tween(280, easing = FastOutSlowInEasing)
                                     )
@@ -535,7 +565,7 @@ private fun NavIndicator(
 }
 
 @Composable
-private fun RowScope.NavTab(mode: AppStore.Mode, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun RowScope.NavTab(mode: AppStore.Mode, selected: Boolean, reduceMotion: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     val interaction = remember { MutableInteractionSource() }
     val tabPressScale = rememberPressScale(interaction, pressedScale = 0.92f)
@@ -569,7 +599,7 @@ private fun RowScope.NavTab(mode: AppStore.Mode, selected: Boolean, modifier: Mo
                 role = Role.Tab,
                 onClick = onClick
             )
-            .padding(vertical = 6.dp),
+            .padding(vertical = 4.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -579,18 +609,23 @@ private fun RowScope.NavTab(mode: AppStore.Mode, selected: Boolean, modifier: Mo
                 AppStore.Mode.BOARD -> Glyph.SPLIT
                 AppStore.Mode.TIMETABLE -> Glyph.CLOCK
                 AppStore.Mode.POSITION -> Glyph.PIN
+                AppStore.Mode.ALERTS -> Glyph.WARNING
+                AppStore.Mode.SETTINGS -> Glyph.GEAR
             },
             tint = tint,
-            iconSize = 20.dp
+            iconSize = 18.dp
         )
-        Spacer(Modifier.height(2.dp))
+        Spacer(Modifier.height(1.dp))
         BasicText(
             text = mode.tabTitle,
             style = TextStyle(
                 color = tint,
-                fontSize = 11.sp,
+                fontSize = 10.sp,
                 fontWeight = FontWeight.SemiBold
-            )
+            ),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Clip
         )
     }
 }

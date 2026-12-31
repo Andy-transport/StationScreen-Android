@@ -30,9 +30,17 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         ),
         POSITION(
             "04 / POSITION", "列车位置", "本地演示推演位置 · 线路示意 / 卫星底图（非真实定位）", "位置"
+        ),
+        ALERTS(
+            "05 / ALERTS", "列车预警",
+            "全国离线时刻 × 站坐标：已知近似坐标来自 OSM，缺站坐标按线路站序估算补全；按当前北京时间估算在途列车位置，再与设备软件定位做 haversine 直线距离筛选。全部为估算，非实测、非实时、非官方、非保证；仅点击后定位一次、坐标仅内存；可开启后台持续定位与常驻通知（尽力而为，不保证各品牌胶囊/灵动岛）。",
+            "预警"
+        ),
+        SETTINGS(
+            "CONFIGURATION", "设置", "主题配色 · 字号与动效 · 广播与预警偏好 · 离线数据 · 重置", "设置"
         );
 
-        val isDemo: Boolean get() = this == TIMETABLE || this == POSITION
+        val isDemo: Boolean get() = this == TIMETABLE || this == POSITION || this == ALERTS
     }
 
     /// 03 全国铁路运行图的独立存档（线名 / 选中车次 / 晚点；缩放与跟随另存于 KEY_RAIL_VIEW）。
@@ -99,13 +107,86 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         private const val KEY_DEMO_POSITION = "stationscreen.demo.position"
         private const val KEY_RAIL_BOARD = "stationscreen.rail.board"
         private const val KEY_RAIL_VIEW = "stationscreen.rail.view"
+        private const val KEY_ALERT_WARN = "stationscreen.alert.warnKm"
+        private const val KEY_THEME = "stationscreen.theme"
+        private const val KEY_FONT_SCALE = "stationscreen.fontScale"
+        private const val KEY_REDUCE_MOTION = "stationscreen.reduceMotion"
+        private const val KEY_NEWYEAR_BAR = "stationscreen.newYearBar"
+        private const val KEY_VOICE_CHIME = "stationscreen.voice.chime"
         private const val PREFS = "stationscreen"
         val SPEEDS = listOf(1, 10, 60, 300)
     }
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     private val api = ApiClient()
+    private val appContext = context.applicationContext
     private val railRepo by lazy { RailDataRepository(context.applicationContext) }
+    private val geoRepo by lazy { RailGeoRepository(context.applicationContext) }
+
+    // MARK: - 05 列车预警（运行时拉取 rail_geo_data.js + 本机软件定位仅内存 + 阈值偏好持久化）
+    /// 站坐标文件 rail_geo_data.js 的解析结果；null 表示尚未就绪。
+    var railGeo by mutableStateOf<RailGeoData?>(null)
+        private set
+    var railGeoLoading by mutableStateOf(false)
+        private set
+    var railGeoError by mutableStateOf("")
+        private set
+    var railGeoCacheNotice by mutableStateOf("")
+        private set
+    var railGeoProgressBytes by mutableLongStateOf(0L)
+        private set
+    var railGeoProgressTotal by mutableLongStateOf(-1L)
+        private set
+    private var railGeoJob: kotlinx.coroutines.Job? = null
+
+    /// 预警阈值（0.5–100 km，步长 0.5，默认 5）；唯一持久化到 SharedPreferences 的 05 偏好。
+    var alertWarnKm by mutableStateOf(
+        AlertRules.normalizeWarnKm(prefs.getFloat(KEY_ALERT_WARN, AlertRules.DEFAULT_WARN_KM.toFloat()).toDouble())
+    )
+        private set
+    /// 本机软件定位结果：仅内存，离开 / 清除即清空，不写 SharedPreferences。
+    var alertFix by mutableStateOf<AlertFix?>(null)
+        private set
+    /// idle / requesting / ok / denied / timeout / unavailable / error
+    var alertGeoStatus by mutableStateOf("idle")
+        private set
+    var alertGeoMessage by mutableStateOf("")
+        private set
+    var alertScan by mutableStateOf<AlertScanResult?>(null)
+        private set
+    var alertScanning by mutableStateOf(false)
+        private set
+    var alertMonitorOn by mutableStateOf(AlertMonitorService.running)
+        private set
+    var alertMonitorStarting by mutableStateOf(false)
+        private set
+    var alertMonitorMessage by mutableStateOf("")
+        private set
+    private var alertScanJob: kotlinx.coroutines.Job? = null
+    private val alertLocationClient by lazy { AlertLocationClient(appContext) }
+
+    init {
+        if (AlertMonitorService.running) {
+            AlertMonitorService.lastFix?.let { alertFix = it; alertGeoStatus = "ok" }
+        }
+        AlertMonitorService.onFix = { fix ->
+            alertFix = fix
+            alertGeoStatus = "ok"
+            alertGeoMessage = ""
+            AlertEngine.invalidate()
+            rescanAlerts()
+        }
+        AlertMonitorService.onRunningChanged = { on ->
+            alertMonitorOn = on
+            alertMonitorStarting = false
+            if (on) {
+                alertMonitorMessage = ""
+                AlertMonitorService.lastFix?.let { if (alertFix == null) { alertFix = it; alertGeoStatus = "ok" } }
+            } else {
+                alertMonitorMessage = "后台监测已停止"
+            }
+        }
+    }
     private val railViewHandler = Handler(Looper.getMainLooper())
     private var railViewZoom = 1f
     private var railViewFollow = true
@@ -194,6 +275,27 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
     var appearance by mutableStateOf(AppearanceMode.from(prefs.getString(KEY_APPEARANCE, null)))
         private set
     var introEnabled by mutableStateOf(prefs.getBoolean(KEY_INTRO, true))
+        private set
+
+    /// 主题配色（11 套，全 App 生效，持久化到 stationscreen.theme）。
+    var theme by mutableStateOf(
+        ThemeOption.fromRaw(prefs.getString(KEY_THEME, null)) ?: ThemeOption.fromLegacy(prefs.getString(KEY_APPEARANCE, null))
+    )
+        private set
+    /// 界面字号倍率 0.9–1.3（全局缩放 sp 字号）。
+    var fontScale by mutableStateOf(
+        prefs.getFloat(KEY_FONT_SCALE, 1f).coerceIn(0.9f, 1.3f)
+    )
+        private set
+    var reduceMotion by mutableStateOf(prefs.getBoolean(KEY_REDUCE_MOTION, false))
+        private set
+    var newYearBarEnabled by mutableStateOf(prefs.getBoolean(KEY_NEWYEAR_BAR, true))
+        private set
+    /// 发车提醒提示音偏好：normal 正常 / chime 仅发车铃 / off 关闭。
+    var voiceChime by mutableStateOf(prefs.getString(KEY_VOICE_CHIME, "normal") ?: "normal")
+        private set
+    /// 设置页「前往 05 列车预警」/快捷跳转的待切页请求，由 Root 的 Pager 消费。
+    var pendingTab by mutableStateOf<Mode?>(null)
         private set
 
     private var didStart = false
@@ -320,6 +422,7 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
                     if (cached != null) {
                         railData = cached
                         railCacheNotice = "已载入本地缓存，正在检查更新…"
+                        AlertEngine.invalidate()
                     }
                 }
                 val fresh = railRepo.refresh { downloaded, total ->
@@ -331,6 +434,8 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
                 railData = fresh
                 railCacheNotice = ""
                 railError = ""
+                AlertEngine.invalidate()
+                if (mode == Mode.ALERTS) rescanAlerts()
             } catch (e: Exception) {
                 val msg = e.message ?: "加载失败"
                 if (railData != null) {
@@ -388,6 +493,271 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
         autoRefreshIfNeeded()
         if (mode == Mode.INFO) {
             voice.onTick(currentSlot.payload, selectedStationId, now)
+        }
+        if (mode == Mode.ALERTS) alertTick(now)
+    }
+
+    // MARK: - 05 列车预警：站坐标加载 / 本机定位 / 阈值 / 扫描 / 后台监测
+
+    fun railGeoEnsureLoaded() {
+        if (railGeoJob?.isActive == true) return
+        if (railGeo != null && railGeoError.isEmpty()) return
+        startRailGeoLoad(initial = railGeo == null)
+    }
+
+    fun railGeoRefresh() {
+        if (railGeoJob?.isActive == true) return
+        startRailGeoLoad(initial = railGeo == null)
+    }
+
+    private fun startRailGeoLoad(initial: Boolean) {
+        railGeoLoading = true
+        railGeoError = ""
+        railGeoProgressBytes = 0L
+        railGeoProgressTotal = -1L
+        railGeoJob = scope.launch {
+            try {
+                if (railGeo == null) {
+                    val cached = geoRepo.loadCache()
+                    if (cached != null) {
+                        railGeo = cached
+                        railGeoCacheNotice = "已载入本地缓存，正在检查更新…"
+                        AlertEngine.invalidate()
+                    }
+                }
+                val fresh = geoRepo.refresh { downloaded, total ->
+                    scope.launch {
+                        railGeoProgressBytes = downloaded
+                        railGeoProgressTotal = total
+                    }
+                }
+                railGeo = fresh
+                railGeoCacheNotice = ""
+                railGeoError = ""
+                AlertEngine.invalidate()
+                alertScan = null
+                rescanAlerts()
+            } catch (e: Exception) {
+                val msg = e.message ?: "加载失败"
+                if (railGeo != null) {
+                    railGeoError = "网络刷新失败：$msg"
+                    railGeoCacheNotice = "继续使用本地缓存（${RailDataFormat.builtAtText(railGeo?.builtAt ?: "")}）"
+                } else {
+                    railGeoError = msg
+                    railGeoCacheNotice = ""
+                }
+            } finally {
+                railGeoLoading = false
+            }
+        }
+    }
+
+    fun railCacheBytes(): Long = railRepo.cacheSizeBytes()
+
+    fun railGeoCacheBytes(): Long = geoRepo.cacheSizeBytes()
+
+    val alertLocated: Boolean
+        get() = alertGeoStatus == "ok" && alertFix != null
+
+    fun alertTick(now: Long) {
+        if (alertLocated && railData != null && railGeo != null) {
+            val scan = alertScan
+            if (scan == null || scan.nowMs / 1000 != now / 1000 || scan.warnKm != alertWarnKm) rescanAlerts(now)
+        }
+    }
+
+    /// 重新扫描：全量扫描结果由 AlertEngine 按 秒|坐标 缓存，阈值变化只重新过滤。
+    fun rescanAlerts(now: Long = System.currentTimeMillis()) {
+        val data = railData ?: return
+        val geo = railGeo ?: return
+        val fix = alertFix ?: run { alertScan = null; return }
+        if (alertScanJob?.isActive == true) return
+        alertScanning = true
+        val warn = alertWarnKm
+        alertScanJob = scope.launch {
+            val result = withContext(Dispatchers.Default) {
+                try {
+                    AlertEngine.scan(now, data, geo, GeoCoord(fix.lat, fix.lon), warn)
+                } catch (_: Exception) {
+                    null
+                }
+            }
+            alertScanning = false
+            if (result != null && fix === alertFix) {
+                alertScan = result
+                if (alertMonitorOn || AlertMonitorService.running) updateMonitorSummary(result)
+            }
+        }
+    }
+
+    private fun updateMonitorSummary(scan: AlertScanResult) {
+        val warnTxt = AlertRules.alertWarnText(scan.warnKm)
+        val hit = scan.hits.firstOrNull()
+        val nearest = scan.nearest
+        val text = when {
+            hit != null -> String.format(
+                java.util.Locale.US,
+                "阈值 %s km 内命中 %d 趟 · 最近 %s 次（%s）%.2f km · 估算 · 非实时",
+                warnTxt, scan.hits.size, hit.trainNo, hit.lineName, hit.distanceKm
+            )
+            nearest != null -> String.format(
+                java.util.Locale.US,
+                "阈值 %s km 内暂无命中 · 最近 %s 次 %.2f km（阈值外）· 估算 · 非实时",
+                warnTxt, nearest.trainNo, nearest.distanceKm
+            )
+            else -> "阈值 $warnTxt km · 当前无可估算在途车次 · 估算 · 非实时"
+        }
+        AlertMonitorService.updateSummary(appContext, text)
+    }
+
+    /// 用户点击「获取软件定位」后只请求一次（权限由界面先通过系统弹窗申请）。
+    fun requestAlertLocation() {
+        if (alertGeoStatus == "requesting") return
+        alertGeoStatus = "requesting"
+        alertGeoMessage = ""
+        alertLocationClient.requestOnce { fix, status ->
+            if (fix != null) {
+                alertFix = fix
+                alertGeoStatus = "ok"
+                alertGeoMessage = ""
+                AlertEngine.invalidate()
+                alertScan = null
+                rescanAlerts()
+            } else {
+                alertFix = null
+                alertScan = null
+                alertGeoStatus = status
+                alertGeoMessage = when (status) {
+                    "denied" -> "定位授权被拒绝：需要允许定位权限才能按距离筛选。"
+                    "timeout" -> "定位超时：12 秒内未取得设备定位，请到开阔处重试。"
+                    "unavailable" -> "设备暂不可用：GPS 与网络定位均未开启。"
+                    else -> "定位失败"
+                }
+            }
+        }
+    }
+
+    fun markAlertPermissionDenied() {
+        alertFix = null
+        alertScan = null
+        alertGeoStatus = "denied"
+        alertGeoMessage = "定位授权被拒绝：需要允许定位权限才能按距离筛选。"
+    }
+
+    fun clearAlertLocation() {
+        alertLocationClient.cancel()
+        if (alertMonitorOn || AlertMonitorService.running || alertMonitorStarting) stopAlertMonitor()
+        alertFix = null
+        alertGeoStatus = "idle"
+        alertGeoMessage = ""
+        alertScan = null
+        AlertEngine.invalidate()
+        AlertMonitorService.updateSummary(appContext, "已清除定位")
+    }
+
+    fun setAlertWarnKm(value: Double): Double {
+        val w = AlertRules.normalizeWarnKm(value)
+        alertWarnKm = w
+        prefs.edit().putFloat(KEY_ALERT_WARN, w.toFloat()).apply()
+        rescanAlerts()
+        return w
+    }
+
+    fun startAlertMonitor() {
+        if (alertMonitorOn || alertMonitorStarting) return
+        if (!AlertMonitorService.hasLocationPermission(appContext)) {
+            alertMonitorMessage = "需要先授予定位权限。"
+            return
+        }
+        alertMonitorStarting = true
+        alertMonitorMessage = ""
+        val ok = AlertMonitorService.start(appContext)
+        if (!ok) {
+            alertMonitorStarting = false
+            alertMonitorMessage = "无法启动后台监测（系统限制）。"
+        }
+    }
+
+    fun stopAlertMonitor() {
+        alertMonitorStarting = false
+        AlertMonitorService.stop(appContext)
+        alertMonitorOn = false
+        alertMonitorMessage = "后台监测已停止"
+    }
+
+    fun toggleAlertMonitor() {
+        if (alertMonitorOn || alertMonitorStarting) stopAlertMonitor() else startAlertMonitor()
+    }
+
+    // MARK: - 设置：主题 / 字号 / 减少动效 / 提示音偏好
+
+    fun updateTheme(value: ThemeOption) {
+        theme = value
+        prefs.edit().putString(KEY_THEME, value.raw).apply()
+    }
+
+    fun updateFontScale(value: Float) {
+        fontScale = value.coerceIn(0.9f, 1.3f)
+        prefs.edit().putFloat(KEY_FONT_SCALE, fontScale).apply()
+    }
+
+    fun updateReduceMotion(value: Boolean) {
+        reduceMotion = value
+        prefs.edit().putBoolean(KEY_REDUCE_MOTION, value).apply()
+    }
+
+    fun updateNewYearBar(value: Boolean) {
+        newYearBarEnabled = value
+        prefs.edit().putBoolean(KEY_NEWYEAR_BAR, value).apply()
+    }
+
+    fun updateVoiceChime(value: String) {
+        voiceChime = value
+        prefs.edit().putString(KEY_VOICE_CHIME, value).apply()
+    }
+
+    fun requestTab(mode: Mode) {
+        pendingTab = mode
+    }
+
+    fun clearPendingTab() {
+        pendingTab = null
+    }
+
+    // MARK: - 各板块独立重置
+
+    fun resetSection(mode: Mode) {
+        when (mode) {
+            Mode.INFO -> {
+                infoQuery = ""
+                infoScope = Scope.ALL
+                infoHidePast = false
+                refreshAction()
+            }
+            Mode.BOARD -> {
+                boardSide = BoardRules.Direction.UP
+                pagerAnchorMs = System.currentTimeMillis()
+            }
+            Mode.TIMETABLE -> {
+                val data = railData
+                val name = data?.meta?.defaultLine?.takeIf { it.isNotEmpty() } ?: "京沪高速线"
+                val idx = data?.index?.get(name) ?: 0
+                val line = data?.lines?.getOrNull(idx)
+                val first = line?.displayTrains?.firstOrNull()?.code ?: ""
+                updateRailBoard(RailBoard(line = line?.name ?: name, selected = first, delays = emptyMap()))
+                saveRailView(1f, true)
+                timetableCenterMin = null
+            }
+            Mode.POSITION -> {
+                applyDemo(DemoKind.POSITION, DemoBoard(mapMode = "schematic"))
+            }
+            Mode.ALERTS -> {
+                alertWarnKm = AlertRules.DEFAULT_WARN_KM
+                prefs.edit().putFloat(KEY_ALERT_WARN, AlertRules.DEFAULT_WARN_KM.toFloat()).apply()
+                clearAlertLocation()
+                AlertEngine.invalidate()
+            }
+            Mode.SETTINGS -> {}
         }
     }
 
@@ -584,6 +954,14 @@ class AppStore(context: Context, private val scope: CoroutineScope) {
             // 离开或返回 01 车站信息：停止当前播报并重新计时（对齐网页端 armedAt 行为）。
             voice.rearm()
         }
+        if (newMode == Mode.ALERTS) {
+            if (previous != Mode.ALERTS) {
+                railEnsureLoaded()
+                railGeoEnsureLoaded()
+            }
+            rescanAlerts()
+        }
+        if (newMode == Mode.SETTINGS) showSettings = false
         mode = newMode
     }
 

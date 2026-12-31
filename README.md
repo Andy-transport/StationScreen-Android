@@ -51,6 +51,20 @@ v1.0.2 真机实测「过渡动画生硬、卡」，v1.0.3 针对 GPU 渲染与 
 - **指示器果冻形变精简**：中间位置（两页之间）水平略拉长 +4.5% / 垂直压扁 −3.5%，按压时再放大 2%，仍只走 `graphicsLayer`，零采样。
 - **不变的红线**：底栏 `LiquidGlassSurface` 仍是唯一采样点且参数固定（`blur(6dp) + lens(10dp, 14dp)`），`layerBackdrop` 只包裹 Pager 内容层，记录层内没有任何 `drawBackdrop`；`NavIndicator` 仍是零采样胶囊。
 
+## 列车预警 与 主题设置（v1.0.8 · versionCode 9）
+
+- **底栏 6 Tab**：`信息 / 大屏 / 时刻 / 位置 / 预警 / 设置`（极简图标 + 2 字短标签、`maxLines = 1`，360dp 窄屏不折行、不裁切、不拥挤）；仍共享同一个 `HorizontalPager` 与 `BottomGlassNav`（`Backdrop 2.0.2` 单层固定折射，`drawBackdrop` 仅在 `Glass.kt`）。原右上角齿轮保留为快速跳转「设置」页。
+- **05 列车预警**（对齐网站 `#/alerts`）：
+  - 数据：新增 `RailGeoRepository` 运行时直拉 `http://39.106.52.177:4310/site/rail_geo_data.js`（约 1.7 MB），流式解析 `RAIL_STATION_GEO`（OSM 近似站坐标，2214 站）与 `RAIL_LINE_DISTANCES`（估算里程），原子缓存到 `filesDir/rail_geo_data.js`；失败保留旧缓存并提示；不打包进 APK。复用 `RailDataRepository`（`rail_data.js`）。
+  - 估算引擎（`AlertModel.kt`）：对齐 `geo_satellite_model.js` v1.10.0——缺站坐标按线路站序插值 / 首尾外推 / 单锚贴靠 / 越界或整线无锚记 missing；按当前北京时间（`RAIL_GEO_TIME_OFFSETS = [-1440, 0, 1440, 2880]` 分钟）对全国 659 线逐趟线性插值在途 / 停站位置；同车次去重保留最近一条；与设备软件定位做 haversine（R=6371.0088）直线距离筛选 `≤ 阈值`（含边界），按距离升序并按线路分组（最近铁路优先展示）。
+  - 本机坐标：`LocationManager` 原生单次定位（仅在点击「获取软件定位」后请求一次，12 秒超时，不申请 Google Play Services），`ACCESS_COARSE/FINE_LOCATION` 运行时权限；坐标只存内存，离开 05 或「清除定位」立即清空，不写 `SharedPreferences`；阈值偏好 `0.5–100 km / 步长 0.5`（默认 5 km）单独持久化。
+  - 后台预警监测：原生 `AlertMonitorService`（`foregroundServiceType="location"` + 低打扰常驻通知，`POST_NOTIFICATIONS`、`FOREGROUND_SERVICE_LOCATION`）开关默认关闭；不申请 `ACCESS_BACKGROUND_LOCATION`，不接入厂商私有 SDK；常驻通知显示阈值与最近命中估算摘要；不保证锁屏 / 各品牌胶囊 / 灵动岛（未真机验证），无远程推送。
+  - 结果展示：预警车次数、10 项统计网格（扫描线路 / 车次 / 在途 / 可估算 / 用估算坐标 / 缺坐标跳过 / 估算补全站 / 无法估算站 / 去重后 / 最近可估算车次）、按线路分组卡片（车次、方向、线路、距你距离、阈值、机车车底 `—`、配属 `—`、估算速度、估算里程、估算坐标 DMS + 估算方法、区间、计划时刻、停站状态），未定位 / 无命中空态与 7 条诚实边界脚注完整保留。
+  - 预警卫星图 · 估算位置：复用 Esri World Imagery 瓦片（纯原生 `Canvas`，保留署名，离线明示降级），叠加全国铁路线虚拟示意（按估算站序连站）、用户定位点、haversine 阈值圆、命中车次点与估算区间连线，阈值外最近车次用空心点；支持单指拖动、双指缩放、＋/－/全览；逐秒只刷新覆盖层且不重置用户视图；未定位时不画用户点和任何列车；点估算车次点可查看发站 / 终到与坐标说明。
+- **主题配色（11 套，全 App 实时生效并持久化到 `stationscreen.theme`）**：`跟随系统 / 彩色 / 新年红金 / 浅色 / 深色 / 随站（旧）/ 丰台金黄 #D4A017 / 冰城青蓝 #38BDF8 / 铁路蓝 #2563EB / 夜间暗红 #B91C1C / 京张绿 #22C55E`；彩色主题按当前站色相生成柔和浅色底；新年红金为独立节庆主题（#B91C1C / #D4A017）并可在顶部显示细窄新年祝福条（可关）。
+- **设置页重构（分组卡片）**：外观与配色（11 套色点预览、界面字号滑块 0.9–1.3× 全局缩放、减少动效开关 —— 片头改为 1.4 秒、翻页与切换动画改为瞬时）；广播与预警偏好（发车提醒提示音 正常 / 仅发车铃 / 关闭 本机偏好、当前预警阈值与后台监测状态、快速跳转 05 预警）；离线数据与缓存（`rail_data.js` / `rail_geo_data.js` 状态、版本、缓存大小、一键刷新）；各板块独立重置（车站信息 / 车站大屏 / 运行时刻 / 列车位置 / 列车预警，均带二次确认弹窗）；关于与数据边界（1.0.8 (9)、路路通离线包、OSM ODbL-1.0、Esri World Imagery、非官方非实时诚实边界）。
+- **红线保持**：纯原生 Kotlin + Compose + Canvas，零 WebView；`Glass.kt` 单层结构与 `CrashGuard.kt` / `network_security_config.xml` / 01/02/03/04 与 v1.0.7 全国运行图、v1.0.6 车站语音播报完整保留。
+
 ## 全国铁路运行图（v1.0.7）
 
 - **`03 运行时刻` 升级为全国铁路运行图**（对齐网站 `#/timetable` 最新版）：数据来自 `http://39.106.52.177:4310/site/rail_data.js`（路路通离线包，约 3.4 MB，ES Module 文本 `export const RAIL_META / RAIL_TYPE_LABELS / RAIL_LINES / RAIL_DEFAULT_LINE / RAIL_LINE_BY_NAME`）。共 **659 条线路**（高速 101 / 普速 558 / 普高共线 0），其中 **436 条可绘、223 条无可绘站序**；默认 **京沪高速线** 1318 km / 23 站 / 显示 1016 列（原表 1210 条，末尾字母为内部时刻变体已合并显示）。

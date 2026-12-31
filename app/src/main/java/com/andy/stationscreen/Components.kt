@@ -9,6 +9,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -619,4 +621,41 @@ fun InfoRow(title: String, value: String) {
 fun SectionTitle(text: String) {
     val p = LocalPalette.current
     BasicText(text, style = textStyle(p.gold, 12, FontWeight.SemiBold))
+}
+
+// MARK: - 通用开关（磨砂胶囊，不采样 backdrop）
+
+@Composable
+fun GlassToggleSwitch(checked: Boolean, modifier: Modifier = Modifier, onCheckedChange: (Boolean) -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(50)
+    val thumbOffset by androidx.compose.animation.core.animateFloatAsState(
+        targetValue = if (checked) 1f else 0f,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 520f),
+        label = "glassToggle"
+    )
+    Box(
+        modifier = modifier
+            .width(46.dp)
+            .height(26.dp)
+            .clip(shape)
+            .background(if (checked) p.gold.copy(alpha = 0.55f) else p.border)
+            .border(1.dp, if (checked) p.goldSoft.copy(alpha = 0.80f) else p.borderStrong, shape)
+            .clickable(
+                interactionSource = androidx.compose.foundation.interaction.MutableInteractionSource(),
+                indication = null,
+                role = androidx.compose.ui.semantics.Role.Switch,
+                onClick = { onCheckedChange(!checked) }
+            )
+            .padding(2.dp),
+        contentAlignment = Alignment.CenterStart
+    ) {
+        Box(
+            modifier = Modifier
+                .graphicsLayer { translationX = thumbOffset * 20.dp.toPx() }
+                .size(22.dp)
+                .clip(shape)
+                .background(if (checked) p.goldSoft else p.textMuted)
+        )
+    }
 }
