@@ -11,6 +11,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -50,7 +52,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import java.util.Locale
 
 /// 设置页（现代分组卡片风）：主题配色（11 套）/ 字号与动效 / 广播与预警偏好 / 离线数据与缓存 / 各板块独立重置 / 关于与数据边界。
@@ -63,6 +67,7 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
     val context = LocalContext.current
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var resetTarget by remember { mutableStateOf<AppStore.Mode?>(null) }
+    var legalDoc by remember { mutableStateOf<LegalDoc?>(null) }
 
     Box(
         Modifier
@@ -325,13 +330,30 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsGroupTitle("关于知轨与数据边界", "ABOUT ZHIGUI & DATA BOUNDARIES")
                         InfoRow("应用", "知轨")
-                        InfoRow("版本", "1.0.9 (10)")
+                        InfoRow("版本", "1.0.10 (11)")
                         InfoRow("包名", "com.andy.stationscreen")
                         InfoRow("最低系统", "Android 8.0 (API 26) · 纯原生 Kotlin + Compose，无内嵌浏览器内核")
                         InfoRow("时刻数据", "路路通离线包 rail_data.js（非官方、非实时，无开行日期校验）")
                         InfoRow("站坐标", "OSM 公开近似数据 @railroute-ts/china（ODbL-1.0）· 缺站按线路站序估算补全")
                         InfoRow("卫星底图", "Esri World Imagery（需联网）· Tiles © Esri — Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community")
                         InfoRow("液态玻璃", "Backdrop 2.0.2 · 底部导航栏 Android 13+ 单层 AGSL 折射；其余控件磨砂 + 描边")
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp)
+                                .height(1.dp)
+                                .background(p.border)
+                        )
+                        LegalEntryRow(
+                            title = "隐私政策",
+                            detail = "定位信息 · 本地存储 · 网络请求 · 权限与撤回",
+                            onClick = { legalDoc = LegalDoc.PRIVACY }
+                        )
+                        LegalEntryRow(
+                            title = "法律声明与许可证明",
+                            detail = "版权归属 · 非官方声明 · 数据免责 · 开源署名",
+                            onClick = { legalDoc = LegalDoc.LEGAL }
+                        )
                         BasicText(
                             "数据边界：车次与时刻来自离线包与公开近似坐标，全部为本地估算与推演，不是实时列车位置、不是官方调度范围、不代表当日实际开行；不提供正晚点、余票、检票口与机车配属，缺失字段显示「—」。本应用仅限个人侧载。",
                             style = textStyle(p.textSecondary, 11)
@@ -378,6 +400,227 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                 resetTarget = null
             }
         )
+    }
+
+    // 隐私政策 / 法律声明与许可证明（纯原生全屏详情弹窗，不采样 Backdrop）
+    legalDoc?.let { doc ->
+        LegalDocDialog(doc = doc, onDismiss = { legalDoc = null })
+    }
+}
+
+private enum class LegalDoc(val title: String, val kicker: String) {
+    PRIVACY("隐私政策", "PRIVACY POLICY"),
+    LEGAL("法律声明与许可证明", "LEGAL NOTICE & LICENSES");
+}
+
+/// 可点击的文档入口行（磨砂卡片 + 右侧箭头）。
+@Composable
+private fun LegalEntryRow(title: String, detail: String, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    val shape = RoundedCornerShape(10.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(p.panelRaised)
+            .border(1.dp, p.border, shape)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                role = Role.Button,
+                onClick = onClick
+            )
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            BasicText(title, style = textStyle(p.textPrimary, 12, FontWeight.SemiBold))
+            BasicText(detail, style = textStyle(p.textSecondary, 10))
+        }
+        GlyphIcon(Glyph.ARROW_RIGHT, p.gold, 14.dp)
+    }
+}
+
+/// 全屏原生详情弹窗：纯 BasicText + 磨砂面板，随深浅与 11 套主题自适应，零 WebView、不采样 Backdrop。
+@Composable
+private fun LegalDocDialog(doc: LegalDoc, onDismiss: () -> Unit) {
+    val p = LocalPalette.current
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(p.background)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                // 头部
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        BasicText(
+                            doc.kicker,
+                            style = textStyle(p.gold, 10, FontWeight.SemiBold, mono = true, letterSpacing = 1.0f)
+                        )
+                        BasicText(doc.title, style = textStyle(p.textPrimary, 22, FontWeight.Bold))
+                        BasicText(
+                            "知轨（RailMind） · 更新日期 2026-12-31",
+                            style = textStyle(p.textSecondary, 11)
+                        )
+                    }
+                    GlassButton(onClick = onDismiss, tone = GlassTone.SELECTED) {
+                        BasicText("关闭", style = textStyle(p.goldSoft, 13, FontWeight.SemiBold))
+                    }
+                }
+                Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp)
+                        .padding(top = 14.dp, bottom = 28.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    when (doc) {
+                        LegalDoc.PRIVACY -> PrivacyPolicyBody()
+                        LegalDoc.LEGAL -> LegalNoticeBody()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LegalSection(title: String, kicker: String, content: @Composable ColumnScope.() -> Unit) {
+    val p = LocalPalette.current
+    Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BasicText(kicker, style = textStyle(p.gold, 10, FontWeight.SemiBold, mono = true, letterSpacing = 0.9f))
+            BasicText(title, style = textStyle(p.textPrimary, 15, FontWeight.Bold))
+            content()
+        }
+    }
+}
+
+@Composable
+private fun LegalParagraph(text: String, color: Color? = null) {
+    val p = LocalPalette.current
+    BasicText(
+        text,
+        style = textStyle(color ?: p.textPrimary, 12).copy(lineHeight = 19.sp),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun LegalBullet(text: String, strong: Boolean = false) {
+    val p = LocalPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        BasicText("•", style = textStyle(p.gold, 12, FontWeight.Bold).copy(lineHeight = 19.sp))
+        BasicText(
+            text,
+            style = textStyle(if (strong) p.textPrimary else p.textSecondary, 12).copy(lineHeight = 19.sp),
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun LegalCentered(text: String, size: Int, weight: FontWeight = FontWeight.Normal, color: Color) {
+    BasicText(
+        text,
+        style = textStyle(color, size, weight, textAlign = TextAlign.Center).copy(lineHeight = (size + 6).sp),
+        modifier = Modifier.fillMaxWidth()
+    )
+}
+
+@Composable
+private fun PrivacyPolicyBody() {
+    val p = LocalPalette.current
+    Panel {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BasicText("PRIVACY POLICY · 隐私政策", style = textStyle(p.gold, 10, FontWeight.SemiBold, mono = true, letterSpacing = 0.9f))
+            LegalParagraph(
+                "本隐私政策说明「知轨（RailMind）」（以下简称「本应用」）如何处理你的信息。本应用为独立个人开发工具，无需注册或登录，不接入第三方广告或追踪 SDK，不进行云端用户画像。"
+            )
+            InfoRow("应用名称", "知轨（RailMind）")
+            InfoRow("更新日期", "2026-12-31")
+        }
+    }
+
+    LegalSection("定位信息", "LOCATION") {
+        LegalBullet("仅在用户主动点击「获取软件定位」或开启「后台预警监测」时，才通过系统 LocationManager 获取设备定位。")
+        LegalBullet("定位信息仅在本机内存中用于离线 haversine 距离估算，绝不上传至任何服务器，也不写入任何持久化存储。", strong = true)
+        LegalBullet("离开 05 列车预警页面或点击「清除定位」后，定位坐标立即清空；开启后台预警监测时，仅在前台服务运行期间于内存中持有，关闭监测即随之释放。")
+        LegalBullet("本应用不申请后台定位权限（ACCESS_BACKGROUND_LOCATION），也不依赖 Google Play Services 定位。")
+    }
+
+    LegalSection("本地存储", "LOCAL STORAGE") {
+        LegalBullet("仅在 SharedPreferences 中保存本机偏好：主题配色、界面字号、减少动效、发车提醒提示音偏好、预警阈值，以及选定的线路 / 车次与当前车站等使用状态。")
+        LegalBullet("在应用私有目录 filesDir 缓存离线时刻包（rail_data.js）与站坐标包（rail_geo_data.js），可在设置页「离线数据与缓存」随时刷新或重置。")
+        LegalBullet("不保存定位坐标，不建立账户、通讯录或身份档案。")
+    }
+
+    LegalSection("网络请求", "NETWORK REQUESTS") {
+        LegalBullet("仅向后端服务请求车站信息、车站大屏、车站语音合成与离线数据包。")
+        LegalBullet("在 05 列车预警的卫星图中，向 Esri World Imagery 公开影像服务请求卫星底图瓦片。")
+        LegalBullet("除上述请求外，不向任何第三方分析、广告或追踪服务传输数据。")
+    }
+
+    LegalSection("权限与撤回", "PERMISSIONS & WITHDRAWAL") {
+        LegalBullet("定位权限（ACCESS_COARSE_LOCATION / ACCESS_FINE_LOCATION）与通知权限（POST_NOTIFICATIONS）均为可选，仅用于 05 列车预警及后台预警监测。")
+        LegalBullet("用户可随时在系统设置中撤回定位与通知权限；撤回后不影响 01 车站信息、02 车站大屏、03 运行时刻、04 列车位置的正常使用。", strong = true)
+        LegalBullet("后台预警监测默认关闭，可在 05 列车预警或设置页随时关闭。")
+    }
+
+    LegalSection("其他说明", "GENERAL") {
+        LegalBullet("本应用不收集可识别个人身份的信息。本政策随版本更新调整，最新内容及更新日期以本页面为准。")
+    }
+}
+
+@Composable
+private fun LegalNoticeBody() {
+    val p = LocalPalette.current
+    LegalSection("版权归属", "COPYRIGHT") {
+        LegalCentered("知轨 版权所有", 14, FontWeight.Bold, p.textPrimary)
+        LegalCentered("Copyright © 2026-2027 RailMind. All rights reserved.", 11, FontWeight.Normal, p.textMuted)
+    }
+
+    LegalSection("非官方声明", "NON-OFFICIAL STATEMENT") {
+        LegalBullet("本应用为独立个人开发工具，与国铁集团、12306、各铁路局集团公司或任何官方机构无隶属、合作或授权关系。", strong = true)
+        LegalBullet("应用内展示的站名、车次与时刻数据来自公开或第三方渠道，不代表任何官方机构立场。")
+    }
+
+    LegalSection("数据与估算免责", "DATA & ESTIMATION DISCLAIMER") {
+        LegalBullet("时刻、站序、列车位置、速度、里程与预警均为基于离线计划数据的估算与推演，非实时、非官方，不作为出行安排或安全的唯一依据。", strong = true)
+        LegalBullet("检票、正晚点与发车信息请以车站现场及官方公告为准。")
+    }
+
+    LegalSection("开源与数据署名", "OPEN SOURCE & DATA ATTRIBUTION") {
+        LegalBullet("OpenStreetMap · @railroute-ts/china：近似站坐标来自 OpenStreetMap 公开数据（ODbL-1.0 许可）。")
+        LegalBullet("Esri World Imagery：卫星底图 © Esri — Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community。")
+        LegalBullet("第三方离线时刻数据：车次时刻来自路路通离线数据包（非官方），版权归原权利人所有，仅供个人学习与参考；本应用不对其准确性、完整性与时效性作任何保证。")
+        LegalBullet("Backdrop 2.0.2（io.github.kyant0:backdrop）：Apache License 2.0。")
+    }
+
+    LegalSection("其他", "NOTE") {
+        LegalBullet("本应用仅限个人侧载。使用本应用即表示你已阅读并理解以上声明。")
     }
 }
 
