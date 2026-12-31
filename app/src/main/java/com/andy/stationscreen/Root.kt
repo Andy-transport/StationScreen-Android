@@ -399,9 +399,9 @@ private fun BottomGlassNav(pager: PagerState, backdrop: Backdrop?, reduceMotion:
             contentPadding = PaddingValues(4.dp),
             pressScale = 1f,
             boost = { press.value },
-            lensHeight = 10.dp,
-            lensAmount = 14.dp,
-            blurRadius = 6.dp
+            lensHeight = 14.dp,
+            lensAmount = 22.dp,
+            blurRadius = 3.dp
         ) {
             Box(
                 modifier = Modifier
@@ -516,9 +516,17 @@ private fun NavIndicator(
     val rimBrush = remember(dark, p.gold) {
         Brush.verticalGradient(
             colors = listOf(
-                Color.White.copy(alpha = if (dark) 0.46f else 0.95f),
+                Color.White.copy(alpha = if (dark) 0.58f else 0.98f),
                 p.gold.copy(alpha = if (dark) 0.42f else 0.60f)
             )
+        )
+    }
+    // 顶部白亮内高光：从顶边亮白向下柔和淡出，纯零采样（只在 drawBehind 硬件层描边）。
+    val topSheenBrush = remember(dark) {
+        Brush.verticalGradient(
+            0f to Color.White.copy(alpha = if (dark) 0.62f else 0.96f),
+            0.42f to Color.White.copy(alpha = if (dark) 0.12f else 0.28f),
+            1f to Color.Transparent
         )
     }
 
@@ -552,13 +560,19 @@ private fun NavIndicator(
                 val progress = sanitizeProgress(pressProgress())
                 val overlay = (if (dark) 0.07f else 0.18f) * progress
                 if (overlay > 0.001f) drawRect(Color.White.copy(alpha = overlay))
-                // 顶部高光细描边 + 内圈柔光：轻玻璃质感，无需采样。
+                // 顶部高光细描边 + 顶部白亮内高光 + 内圈柔光：轻玻璃质感，无需采样。
                 strokeGlassShape(shape = shape, brush = rimBrush, width = 1.1.dp.toPx())
                 strokeGlassShape(
                     shape = shape,
-                    brush = SolidColor(Color.White.copy(alpha = if (dark) 0.10f else 0.55f)),
+                    brush = topSheenBrush,
+                    width = 1.0.dp.toPx(),
+                    inset = 1.0.dp.toPx()
+                )
+                strokeGlassShape(
+                    shape = shape,
+                    brush = SolidColor(Color.White.copy(alpha = if (dark) 0.14f else 0.60f)),
                     width = 0.6.dp.toPx(),
-                    inset = 1.6.dp.toPx()
+                    inset = 2.0.dp.toPx()
                 )
             }
     )

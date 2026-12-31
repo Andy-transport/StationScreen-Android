@@ -329,7 +329,7 @@ private fun GlassSurfaceImpl(
             }
         }
         val highlightBlock = remember {
-            { Highlight.Default.copy(alpha = 0.62f, style = HighlightStyle.Default(angle = 45f, falloff = 1f)) }
+            { Highlight.Default.copy(alpha = 0.82f, style = HighlightStyle.Default(angle = 45f, falloff = 1f)) }
         }
         val shadowBlock = remember(dark) {
             { Shadow(radius = 12.dp, alpha = if (dark) 0.45f else 0.16f) }
@@ -352,15 +352,15 @@ private fun GlassSurfaceImpl(
                     shape = shape,
                     brush = Brush.linearGradient(
                         listOf(
-                            Color.White.copy(alpha = if (dark) 0.34f else 0.85f),
-                            Color.White.copy(alpha = if (dark) 0.04f else 0.22f)
+                            Color.White.copy(alpha = if (dark) 0.50f else 0.92f),
+                            Color.White.copy(alpha = if (dark) 0.06f else 0.24f)
                         )
                     ),
                     width = 1.1.dp.toPx()
                 )
                 strokeGlassShape(
                     shape = shape,
-                    brush = SolidColor(Color.White.copy(alpha = if (dark) 0.10f else 0.40f)),
+                    brush = SolidColor(Color.White.copy(alpha = if (dark) 0.16f else 0.48f)),
                     width = 0.7.dp.toPx(),
                     inset = 2.4.dp.toPx()
                 )

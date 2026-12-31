@@ -106,8 +106,8 @@ object ThemePalettes {
                     textSecondary = blend(accent, ink, 0.66f),
                     textMuted = blend(accent, ink, 0.50f),
                     shadow = accent.copy(alpha = 0.10f),
-                    glassSurface = white.copy(alpha = 0.55f),
-                    fallbackGlass = white.copy(alpha = 0.88f)
+                    glassSurface = white.copy(alpha = 0.22f),
+                    fallbackGlass = white.copy(alpha = 0.72f)
                 )
             }
             ThemeOption.NEWYEAR -> {
@@ -128,8 +128,8 @@ object ThemePalettes {
                     blue = Color(0xFF7FB0E8),
                     cyan = Color(0xFF5FC9D6),
                     gray = Color(0xFF9C8F8A),
-                    glassSurface = Color(0xFF1C0A0A).copy(alpha = 0.50f),
-                    fallbackGlass = Color(0xFF2A1010).copy(alpha = 0.90f)
+                    glassSurface = Color(0xFF1C0A0A).copy(alpha = 0.16f),
+                    fallbackGlass = Color(0xFF2A1010).copy(alpha = 0.68f)
                 )
             }
             ThemeOption.STATION_OLD -> darkWithAccent(Color(stationFixedHex(stationId)))
@@ -141,8 +141,8 @@ object ThemePalettes {
                 background = Color(0xFF120809),
                 panel = Color(0xFF1C0D0E),
                 panelRaised = Color(0xFF261214),
-                glassSurface = Color(0xFF120809).copy(alpha = 0.50f),
-                fallbackGlass = Color(0xFF1C0D0E).copy(alpha = 0.90f)
+                glassSurface = Color(0xFF120809).copy(alpha = 0.12f),
+                fallbackGlass = Color(0xFF1C0D0E).copy(alpha = 0.62f)
             )
         }
     }
@@ -228,8 +228,8 @@ val DarkPalette = Palette(
     gray = Color(0xFF8C939C),
     red = Color(0xFFE07A6E),
     shadow = Color.Transparent,
-    glassSurface = Color(0xFF0B0D10).copy(alpha = 0.42f),
-    fallbackGlass = Color(0xFF14171C).copy(alpha = 0.88f)
+    glassSurface = Color(0xFF0B0D10).copy(alpha = 0.14f),
+    fallbackGlass = Color(0xFF14171C).copy(alpha = 0.64f)
 )
 
 val LightPalette = Palette(
@@ -250,8 +250,8 @@ val LightPalette = Palette(
     gray = Color(0xFF646B76),
     red = Color(0xFFB03A2A),
     shadow = Color.Black.copy(alpha = 0.07f),
-    glassSurface = Color.White.copy(alpha = 0.48f),
-    fallbackGlass = Color.White.copy(alpha = 0.86f)
+    glassSurface = Color.White.copy(alpha = 0.18f),
+    fallbackGlass = Color.White.copy(alpha = 0.68f)
 )
 
 val LocalPalette = staticCompositionLocalOf { DarkPalette }

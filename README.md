@@ -51,6 +51,15 @@ v1.0.2 真机实测「过渡动画生硬、卡」，v1.0.3 针对 GPU 渲染与 
 - **指示器果冻形变精简**：中间位置（两页之间）水平略拉长 +4.5% / 垂直压扁 −3.5%，按压时再放大 2%，仍只走 `graphicsLayer`，零采样。
 - **不变的红线**：底栏 `LiquidGlassSurface` 仍是唯一采样点且参数固定（`blur(6dp) + lens(10dp, 14dp)`），`layerBackdrop` 只包裹 Pager 内容层，记录层内没有任何 `drawBackdrop`；`NavIndicator` 仍是零采样胶囊。
 
+## 底栏液态玻璃通透感修复（v1.0.11 · versionCode 12）
+
+- **根因**：`glassSurface` 底色 alpha 偏高（`0.42–0.55`）、`fallbackGlass` 高达 `0.86–0.90`，把底栏背后的内容与折射几乎盖死；底栏 `blur 6dp + lens 10/14dp` 折射偏弱、模糊偏糊；指示器胶囊缺少玻璃高光边缘；Android 12 及以下或 `CrashGuard` 安全模式会静默降级，用户无从得知。
+- **主题通透度（`Theme.kt`）**：深色 `glassSurface 0.14` / `fallbackGlass 0.64`；夜间暗红 `0.12 / 0.62`；新年红金 `0.16 / 0.68`；浅色 `0.18 / 0.68`；彩色 `0.22 / 0.72`。真实背景内容与折射清晰透出。
+- **底栏折射（`Root.kt` `BottomGlassNav`）**：`LiquidGlassSurface` 固定常量改为 `blurRadius = 3.dp, lensHeight = 14.dp, lensAmount = 22.dp`（保持 `remember` 固定常量，严禁逐帧重建 RenderEffect；`layerBackdrop` 仍只包裹内容层、记录层内零 `drawBackdrop`）。
+- **镜面高光（`Glass.kt` / `Root.kt` `NavIndicator`）**：`Highlight` 透明度 `0.62 → 0.82`；`doubleBorderBlock` 顶部高光 alpha 深色 `0.50` / 浅色 `0.92`（内圈柔光同步微增）；`NavIndicator` 新增顶部白亮内高光细描边（垂直渐变自顶边亮白向下淡出，零采样，纯 `drawBehind` 硬件层），现有描边与内圈柔光微增强。
+- **实时诊断状态行（`SettingsScreen.kt`「外观与配色」底部）**：新增「液态玻璃状态」一行，实时显示 `已启用（AGSL 实时折射 · Android API xx）`；安全模式降级时显示 `已降级（安全模式已关闭采样 · 点此恢复）` 并给出「恢复」按钮（`CrashGuard.clearSafeMode` 清除安全模式标志与待展示崩溃记录，提示重启 App 生效）；系统低于 Android 13 时显示 `已降级（系统低于 Android 13，不支持 AGSL 折射）`。
+- **版本**：`1.0.11 (12)`（`app/build.gradle.kts` 与设置页同步）。
+
 ## 隐私政策与法律声明（v1.0.10 · versionCode 11）
 
 - **设置页「关于知轨与数据边界」新增两个可点击入口行**：「隐私政策」与「法律声明与许可证明」，点开为纯原生 Compose 全屏 `Dialog`（`BasicText` + 磨砂 `Panel`，零 WebView、不采样 `Backdrop`，随深浅模式与 11 套主题自适应）。

@@ -38,6 +38,11 @@ object CrashGuard {
     var safeMode: Boolean = false
         private set
 
+    /// 用户是否已在设置页点过「恢复」：本次进程仍保持降级渲染，下次启动恢复正常液态玻璃。
+    @Volatile
+    var safeModeCleared: Boolean = false
+        private set
+
     /// 在 Application.onCreate 中调用一次。
     fun install(app: Application) {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
@@ -89,6 +94,13 @@ object CrashGuard {
                 .commit()
         } catch (_: Throwable) {
         }
+    }
+
+    /// 用户在设置页「液态玻璃状态」点「恢复」时调用：清除安全模式标志与待展示崩溃记录。
+    /// 本次进程保持当前降级渲染，重新打开 App 后恢复 AGSL 实时折射。
+    fun clearSafeMode(context: Context) {
+        safeModeCleared = true
+        consumePending(context)
     }
 
     private fun collectSystemExitReport(app: Context, prefs: SharedPreferences): String? {

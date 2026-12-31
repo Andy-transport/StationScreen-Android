@@ -1,6 +1,7 @@
 package com.andy.stationscreen
 
 import androidx.activity.compose.BackHandler
+import android.os.Build
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -184,6 +185,11 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                             }
                             GlassToggleSwitch(store.reduceMotion) { store.updateReduceMotion(it) }
                         }
+
+                        Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+
+                        // 液态玻璃实时诊断状态行：明确告知当前是否启用 AGSL 实时折射 / 降级原因与恢复入口。
+                        LiquidGlassStatusRow()
                     }
                 }
 
@@ -330,7 +336,7 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         SettingsGroupTitle("关于知轨与数据边界", "ABOUT ZHIGUI & DATA BOUNDARIES")
                         InfoRow("应用", "知轨")
-                        InfoRow("版本", "1.0.10 (11)")
+                        InfoRow("版本", "1.0.11 (12)")
                         InfoRow("包名", "com.andy.stationscreen")
                         InfoRow("最低系统", "Android 8.0 (API 26) · 纯原生 Kotlin + Compose，无内嵌浏览器内核")
                         InfoRow("时刻数据", "路路通离线包 rail_data.js（非官方、非实时，无开行日期校验）")
@@ -405,6 +411,64 @@ fun SettingsScreen(store: AppStore, overlay: Boolean = true) {
     // 隐私政策 / 法律声明与许可证明（纯原生全屏详情弹窗，不采样 Backdrop）
     legalDoc?.let { doc ->
         LegalDocDialog(doc = doc, onDismiss = { legalDoc = null })
+    }
+}
+
+/// 「液态玻璃状态」实时诊断行：明确显示当前是否启用 AGSL 实时折射，以及降级原因与恢复入口。
+@Composable
+private fun LiquidGlassStatusRow() {
+    val p = LocalPalette.current
+    val context = LocalContext.current
+    var restored by remember { mutableStateOf(CrashGuard.safeModeCleared) }
+    val api = Build.VERSION.SDK_INT
+    val supported = isLiquidGlassSupported()
+    val safeMode = CrashGuard.safeMode && !restored
+    val statusText: String
+    val detail: String
+    val statusColor: Color
+    when {
+        !supported -> {
+            statusText = "已降级（系统低于 Android 13，不支持 AGSL 折射）"
+            detail = "当前 Android ${Build.VERSION.RELEASE}（API $api）· 底栏退回半透明磨砂材质，系统升级到 Android 13 及以上即可启用实时折射。"
+            statusColor = p.gold
+        }
+        safeMode -> {
+            statusText = "已降级（安全模式已关闭采样 · 点此恢复）"
+            detail = "上次运行发生过崩溃，本次启动自动关闭了 Backdrop 实时采样；点右侧「恢复」清除安全模式标志，重启 App 后生效。"
+            statusColor = p.red
+        }
+        restored -> {
+            statusText = "安全模式标志已清除 · 重启 App 后生效"
+            detail = "本次运行仍保持降级材质；重新打开 App 后底部导航栏恢复 AGSL 实时折射。"
+            statusColor = p.gold
+        }
+        else -> {
+            statusText = "已启用（AGSL 实时折射 · Android API $api）"
+            detail = "底栏实时采样背景层：vibrancy + blur 3dp + lens 14/22dp；滑动指示器为顶部白亮高光零采样玻璃胶囊。"
+            statusColor = p.green
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            BasicText("液态玻璃状态", style = textStyle(p.textPrimary, 13, FontWeight.Medium))
+            BasicText(statusText, style = textStyle(statusColor, 11, FontWeight.SemiBold))
+            BasicText(detail, style = textStyle(p.textSecondary, 10))
+        }
+        if (safeMode) {
+            GlassButton(
+                onClick = {
+                    CrashGuard.clearSafeMode(context)
+                    restored = true
+                },
+                tone = GlassTone.SELECTED
+            ) {
+                BasicText("恢复", style = textStyle(p.goldSoft, 11, FontWeight.SemiBold))
+            }
+        }
     }
 }
 
